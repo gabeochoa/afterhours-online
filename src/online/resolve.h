@@ -1,19 +1,7 @@
 #pragma once
 
-// Name to numeric addresses, through the operating system (OG-06).
-//
-// This is the one header in the core that includes socket headers, and
-// only a socket backend's translation unit (or a game that wants to
-// show what a name became) should include it. core.h and endpoint.h
-// stay clean; the policy and result types live in endpoint.h so a
-// public header can name them without dragging in getaddrinfo.
-//
-// Resolution is synchronous, because connect() is. A name the OS has
-// to go and ask about can take seconds, so a game with a menu should
-// resolve when the person confirms the address, not per frame, and
-// should expect the error string to be worth displaying.
-//
-// On Windows this needs ws2_32, which a GNS game already links.
+// Synchronous OS resolution; only a backend TU should include socket
+// headers. Windows needs ws2_32. Literals never touch DNS.
 
 #include <algorithm>
 #include <cstdint>
@@ -39,7 +27,6 @@
 namespace afterhours::online {
 
 struct ResolveResult {
-  // In policy order, deduplicated. Empty exactly when error is not.
   std::vector<ResolvedAddress> addresses;
   std::string error;
   [[nodiscard]] bool ok() const { return !addresses.empty(); }
@@ -64,11 +51,6 @@ inline void ensure_winsock() {
 
 } // namespace detail
 
-// Resolve a host (IP literal, bracketed IPv6, or DNS name) and port.
-//
-// Literals never touch DNS, so a LAN address still works on a machine
-// whose resolver is broken, and a literal of the wrong family under an
-// Only policy is an error rather than a quiet substitution.
 [[nodiscard]] inline ResolveResult
 resolve_host(std::string_view host_view, std::uint16_t port,
              AddressFamilyPolicy policy = AddressFamilyPolicy::PreferIPv4) {
@@ -85,15 +67,15 @@ resolve_host(std::string_view host_view, std::uint16_t port,
 
   const bool want_v4 = policy != AddressFamilyPolicy::IPv6Only;
   const bool want_v6 = policy != AddressFamilyPolicy::IPv4Only;
-  if (detail::numeric_address(host, AF_INET)) {
-    if (!want_v4)
-      return {{}, host + " is IPv4 and the policy is IPv6 only"};
-    return {{{host, port, false}}, {}};
-  }
-  if (detail::numeric_address(host, AF_INET6)) {
-    if (!want_v6)
-      return {{}, host + " is IPv6 and the policy is IPv4 only"};
-    return {{{host, port, true}}, {}};
+  for (const int family : {AF_INET, AF_INET6}) {
+    if (!detail::numeric_address(host, family))
+      continue;
+    const bool ipv6 = family == AF_INET6;
+    if (ipv6 ? !want_v6 : !want_v4)
+      return {{},
+              host + (ipv6 ? " is IPv6 and the policy is IPv4 only"
+                           : " is IPv4 and the policy is IPv6 only")};
+    return {{{host, port, ipv6}}, {}};
   }
 
   addrinfo hints{};
@@ -104,11 +86,13 @@ resolve_host(std::string_view host_view, std::uint16_t port,
   hints.ai_protocol = IPPROTO_UDP;
   addrinfo *found = nullptr;
   const std::string service = std::to_string(port);
-  const int status = ::getaddrinfo(host.c_str(), service.c_str(), &hints, &found);
+  const int status =
+      ::getaddrinfo(host.c_str(), service.c_str(), &hints, &found);
   if (status != 0) {
 #ifdef _WIN32
-    return {{}, "cannot resolve '" + host + "': getaddrinfo error " +
-                    std::to_string(status)};
+    return {{},
+            "cannot resolve '" + host + "': getaddrinfo error " +
+                std::to_string(status)};
 #else
     return {{}, "cannot resolve '" + host + "': " + ::gai_strerror(status)};
 #endif
@@ -130,30 +114,17 @@ resolve_host(std::string_view host_view, std::uint16_t port,
     if (::inet_ntop(at->ai_family, raw, text, sizeof(text)) == nullptr)
       continue;
     ResolvedAddress address{text, port, ipv6};
-    const bool seen = std::any_of(
-        addresses.begin(), addresses.end(), [&](const ResolvedAddress &other) {
-          return other.address == address.address && other.ipv6 == address.ipv6;
-        });
-    if (!seen)
+    if (!std::ranges::contains(addresses, address))
       addresses.push_back(std::move(address));
   }
   ::freeaddrinfo(found);
 
   if (addresses.empty())
     return {{}, "cannot resolve '" + host + "': no UDP addresses"};
-  // Stable, so the OS's own ordering survives inside each family.
-  const bool v6_first = policy == AddressFamilyPolicy::PreferIPv6;
-  std::stable_partition(addresses.begin(), addresses.end(),
-                        [&](const ResolvedAddress &address) {
-                          return address.ipv6 == v6_first;
-                        });
+  std::ranges::stable_partition(addresses, [&](const ResolvedAddress &a) {
+    return a.ipv6 == (policy == AddressFamilyPolicy::PreferIPv6);
+  });
   return {std::move(addresses), {}};
-}
-
-[[nodiscard]] inline ResolveResult
-resolve_endpoint(const Endpoint &endpoint,
-                 AddressFamilyPolicy policy = AddressFamilyPolicy::PreferIPv4) {
-  return resolve_host(endpoint.host, endpoint.port, policy);
 }
 
 } // namespace afterhours::online

@@ -1,6 +1,4 @@
-// OG-06 over real UDP: connect("localhost") plays, and a name that does
-// not exist says so before GNS is initialised. Links like
-// online_gns_test.cpp (gns.cpp plus vendor/gns).
+// Links like online_gns_test.cpp (gns.cpp plus vendor/gns).
 #include "../src/online/gns.h"
 
 #include <chrono>
@@ -26,7 +24,6 @@ int main() {
     GnsTransport lost;
     check(!lost.connect("no-such-host.afterhours.invalid", 7777),
           "a name that does not exist does not start a connect");
-    std::printf("  error: %s\n", lost.last_connect_error().c_str());
     check(lost.last_connect_error().find("no-such-host") != std::string::npos,
           "and the menu can say which name");
     check(!lost.is_open(), "with nothing left open");

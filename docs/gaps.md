@@ -90,15 +90,10 @@ Decide and document one endpoint contract:
 - endpoint strings that may be DNS names, resolved by the backend with
   explicit resolution errors and an IPv4/IPv6 selection policy.
 
-Resolution (2026-12-24, stacked on #2): the second contract.
-`resolve.h` resolves through the OS with an `AddressFamilyPolicy`
-(prefer IPv4 by default, because LAN hosting and port forwards live
-there; prefer IPv6 and both Only forms available), literals never
-touch DNS, and the GNS backend resolves before initialising GNS so a
-bad name fails with `last_connect_error()` naming it. Connect past
-that is asynchronous, so an accepted-but-unreachable address arrives
-as a Disconnected event and the next address is not retried; the
-header says so rather than implying happy eyeballs.
+Resolution (draft): the second contract. `resolve.h` resolves via the
+OS with an `AddressFamilyPolicy`; GNS reports `last_connect_error()`.
+An accepted-but-unreachable address is a Disconnected event, not a
+retry.
 
 ### 5. The ECS layer from the original plan is absent
 

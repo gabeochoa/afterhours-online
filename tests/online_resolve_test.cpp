@@ -1,8 +1,5 @@
-// OG-06: names become addresses, or say why not.
-//   clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror \
-//     tests/online_resolve_test.cpp -o online-resolve-test
-// localhost is the only name this asks the OS about: a test that needs
-// the internet is a test that fails in a tunnel.
+// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
+// tests/online_resolve_test.cpp
 #include "../src/online/resolve.h"
 
 #include <cstdio>
@@ -30,8 +27,7 @@ int main() {
   const auto bracketed = resolve_host("[::1]", 7777);
   check(bracketed.ok() && bracketed.addresses[0].address == "::1",
         "brackets are syntax, not part of the address");
-  check(!resolve_host("192.168.1.20", 7777, AddressFamilyPolicy::IPv6Only)
-             .ok(),
+  check(!resolve_host("192.168.1.20", 7777, AddressFamilyPolicy::IPv6Only).ok(),
         "a literal of the wrong family is an error, not a substitution");
   check(!resolve_host("::1", 7777, AddressFamilyPolicy::IPv4Only).ok(),
         "in both directions");
@@ -39,10 +35,6 @@ int main() {
         "empty host and port 0 are answers");
 
   const auto local = resolve_host("localhost", 7777);
-  std::printf("  localhost:");
-  for (const auto &address : local.addresses)
-    std::printf(" %s%s", address.address.c_str(), address.ipv6 ? " (v6)" : "");
-  std::printf("\n");
   check(local.ok(), "localhost resolves");
   check(local.ok() && !local.addresses[0].ipv6,
         "IPv4 first by default, where LAN hosting lives");
@@ -57,26 +49,21 @@ int main() {
   const auto only_v4 =
       resolve_host("localhost", 7777, AddressFamilyPolicy::IPv4Only);
   check(only_v4.ok() &&
-            [&] {
-              for (const auto &a : only_v4.addresses)
-                if (a.ipv6)
-                  return false;
-              return true;
-            }(),
+            std::ranges::none_of(only_v4.addresses, &ResolvedAddress::ipv6),
         "IPv4 only means only");
 
   const auto missing = resolve_host("no-such-host.afterhours.invalid", 7777);
-  std::printf("  missing: %s\n", missing.error.c_str());
   check(!missing.ok() &&
             missing.error.find("no-such-host.afterhours.invalid") !=
                 std::string::npos,
         "a name that does not exist says which name");
 
   const auto parsed = parse_endpoint("localhost:7777", 1);
-  check(parsed && resolve_endpoint(*parsed).ok(),
+  check(parsed && resolve_host(parsed->host, parsed->port).ok(),
         "parser and resolver compose");
   const auto parsed_v6 = parse_endpoint("[::1]:7777", 1);
-  check(parsed_v6 && resolve_endpoint(*parsed_v6).addresses[0].ipv6,
+  check(parsed_v6 &&
+            resolve_host(parsed_v6->host, parsed_v6->port).addresses[0].ipv6,
         "including bracketed IPv6");
 
   std::printf("online_resolve_test: %d/%d checks passed\n", checks - failures,

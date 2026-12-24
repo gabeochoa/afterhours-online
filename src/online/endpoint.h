@@ -23,11 +23,7 @@ struct Endpoint {
   bool ipv6_literal = false;
 };
 
-// Which addresses a name may become, and in what order. PreferIPv4 is
-// the default because direct-IP games live on LANs where the listen
-// socket, the port forward, and the address a person reads aloud are
-// all IPv4; a game with real IPv6 hosting says PreferIPv6. The Only
-// forms are for a caller who knows, and for tests.
+// PreferIPv4 by default: LAN hosting and port forwards are IPv4.
 enum class AddressFamilyPolicy {
   PreferIPv4,
   PreferIPv6,
@@ -39,6 +35,7 @@ struct ResolvedAddress {
   std::string address; // numeric, no brackets, no port
   std::uint16_t port = 0;
   bool ipv6 = false;
+  bool operator==(const ResolvedAddress &) const = default;
 };
 
 namespace detail {
