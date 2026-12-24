@@ -1,11 +1,8 @@
-// Rollback and lockstep against a ground truth. The simulation is a
-// toy and integer-only on purpose: this proves the bookkeeping --
-// delay, prediction, resimulation, bounds, checksums -- and nothing
-// about a real game's determinism, which is the game's promise.
+// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
+// tests/online_rollback_test.cpp
 #include "../src/online/rollback.h"
 
 #include <cstdio>
-#include <string>
 #include <vector>
 
 using namespace afterhours::online;
@@ -33,8 +30,7 @@ struct State {
   bool operator==(const State &) const = default;
 };
 
-static void step(State &state, const std::vector<Input> &inputs,
-                 std::int64_t) {
+static void step(State &state, const std::vector<Input> &inputs, std::int64_t) {
   for (int player = 0; player < 2; ++player) {
     state.velocity[player] += inputs[player].move;
     state.velocity[player] = std::clamp(state.velocity[player], -5, 5);
@@ -60,7 +56,6 @@ static std::uint64_t hash(const State &state) {
 
 using Session = RollbackSession<State, Input>;
 
-// What a player does at a frame, before delay moves it.
 static Input scripted(int player, int frame) {
   if (player == 0)
     return {(frame / 7) % 2 == 0 ? 1 : -1, frame % 23 == 5};
@@ -72,7 +67,6 @@ int main() {
   constexpr int kFrames = 240;
   constexpr int kLatency = 6; // frames an input spends on the wire
 
-  // Ground truth: every input known, no network.
   State truth;
   for (int tick = 0; tick < kFrames; ++tick) {
     std::vector<Input> inputs(2);
@@ -112,18 +106,11 @@ int main() {
     if (!(peers[0].state() == peers[1].state()))
       ++predicted_states;
   }
-  // The last inputs land after the last frame, as they do in life.
   for (const auto &message : wire)
     if (message.deliver_at >= kFrames && message.tick < kFrames)
       peers[1 - message.from].confirm_remote(
           static_cast<std::size_t>(message.from), message.tick, message.input);
 
-  std::printf("  rollbacks %zu/%zu, resimulated %lld/%lld ticks, deepest "
-              "%lld, frames spent disagreeing %d\n",
-              peers[0].rollbacks(), peers[1].rollbacks(),
-              (long long)peers[0].resimulated_ticks(),
-              (long long)peers[1].resimulated_ticks(),
-              (long long)peers[0].deepest_rollback(), predicted_states);
   check(predicted_states > 0,
         "the peers really did predict differently in flight");
   check(peers[0].rollbacks() > 0 && peers[1].rollbacks() > 0,
@@ -137,10 +124,10 @@ int main() {
   check(peers[0].confirmed_tick() == kFrames - 1,
         "history is confirmed all the way down");
 
-  // Prediction that was right costs nothing.
   {
-    Session session(State{}, {.players = 2, .local_player = 0, .input_delay = 0},
-                    step, hash);
+    Session session(State{},
+                    {.players = 2, .local_player = 0, .input_delay = 0}, step,
+                    hash);
     session.submit_local({1, false});
     check(session.advance(), "advance with a predicted remote");
     check(session.confirm_remote(1, 0, Input{}) ==
@@ -162,7 +149,6 @@ int main() {
           "a tick that has not happened cannot agree");
   }
 
-  // Bounds: history older than the window is refused by name.
   {
     Session session(
         State{},
@@ -179,7 +165,6 @@ int main() {
           "a pruned snapshot cannot agree either");
   }
 
-  // Lockstep: no prediction, so a missing input is a stall.
   {
     Session session(State{},
                     {.players = 2,
@@ -190,15 +175,13 @@ int main() {
     session.submit_local({1, false});
     check(!session.advance(), "lockstep stalls without the remote input");
     check(session.tick() == 0, "and time does not pass");
-    check(session.confirm_remote(1, 0, {-1, false}) ==
-              Session::Confirm::Stored,
+    check(session.confirm_remote(1, 0, {-1, false}) == Session::Confirm::Stored,
           "the input arrives");
-    check(session.advance() && session.tick() == 1,
-          "and the tick runs, once");
+    check(session.advance() && session.tick() == 1, "and the tick runs, once");
     check(session.rollbacks() == 0, "lockstep never resimulates");
   }
 
-  std::printf("online_rollback_test: %d/%d checks passed\n",
-              checks - failures, checks);
+  std::printf("online_rollback_test: %d/%d checks passed\n", checks - failures,
+              checks);
   return failures == 0 ? 0 : 1;
 }
