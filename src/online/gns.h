@@ -30,11 +30,7 @@ class GnsTransport final : public Transport {
 public:
   static constexpr std::size_t kDefaultMaxPeers = 4;
 
-  // max_peers caps remote peers when this endpoint is the server; clients
-  // ignore it. It is a constructor argument rather than a listen() one so
-  // the portable Transport contract stays one signature, and so an endpoint
-  // cannot change capacity by reopening. Zero rejects everyone, with the
-  // same Rejected terminal event a full server sends.
+  // Server cap; zero rejects everyone.
   explicit GnsTransport(std::size_t max_peers = kDefaultMaxPeers);
   ~GnsTransport() override;
 

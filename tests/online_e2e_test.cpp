@@ -130,8 +130,7 @@ public:
   virtual bool listen(Transport &transport) = 0;
   virtual bool connect(Transport &transport) = 0;
   virtual std::uint16_t unused_port() = 0;
-  // Configure the server cap before a Session creates its endpoint.
-  // False when the backend has no cap to configure.
+  // False when the backend has no cap.
   virtual bool set_max_clients(std::size_t) { return false; }
 };
 
@@ -774,7 +773,7 @@ static void scenario_disconnect_server_close(TestContext &ctx, Driver &driver) {
              "client send after server close eventually fails");
 }
 
-static void run_capacity_scenario(TestContext &ctx, Driver &driver) {
+static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver) {
   const BackendCaps caps = driver.caps();
   const std::size_t accepted =
       caps.max_clients == std::numeric_limits<std::size_t>::max()
@@ -818,18 +817,11 @@ static void run_capacity_scenario(TestContext &ctx, Driver &driver) {
              "accepted client still works after rejection");
 }
 
-static void scenario_capacity_and_extra_client(TestContext &ctx,
-                                               Driver &driver) {
-  run_capacity_scenario(ctx, driver);
-}
-
-// mig-M15: the cap is the endpoint's, not the backend's. Six accepted
-// clients would have lost two to the old compile-time four.
 static void scenario_capacity_configured_cap(TestContext &ctx, Driver &driver) {
   if (!driver.set_max_clients(6))
     ctx.skip("backend capacity is not configurable");
   ctx.expect(driver.caps().max_clients == 6, "configured cap is reported");
-  run_capacity_scenario(ctx, driver);
+  scenario_capacity_and_extra_client(ctx, driver);
 }
 
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
