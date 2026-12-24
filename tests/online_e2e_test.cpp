@@ -135,6 +135,8 @@ public:
 
 class LocalDriver final : public Driver {
 public:
+  explicit LocalDriver(const Options &options) : options_(options) {}
+
   [[nodiscard]] std::string_view name() const override { return "local"; }
 
   [[nodiscard]] BackendCaps caps() const override {
@@ -145,6 +147,9 @@ public:
     caps.client_broadcast_to_clients = true;
     caps.exact_no_delay_label = true;
     caps.terminal_event_on_unreachable = true;
+    // The same number the GNS driver gets, so capacity is one contract
+    // with two implementations rather than a socket-only scenario.
+    caps.max_clients = static_cast<std::size_t>(options_.max_peers);
     return caps;
   }
 
@@ -152,7 +157,9 @@ public:
 
   std::unique_ptr<Transport> make_endpoint(FaultConfig faults = {}) override {
     return online_testing::maybe_wrap_faults(
-        std::make_unique<LocalTransport>(hub_), faults);
+        std::make_unique<LocalTransport>(
+            hub_, static_cast<std::size_t>(options_.max_peers)),
+        faults);
   }
 
   bool listen(Transport &transport) override { return transport.listen(7777); }
@@ -164,6 +171,7 @@ public:
   std::uint16_t unused_port() override { return 7777; }
 
 private:
+  const Options &options_;
   std::shared_ptr<LocalHub> hub_ = std::make_shared<LocalHub>();
 };
 
@@ -490,6 +498,8 @@ static void scenario_lifecycle_connect_and_ids(TestContext &ctx, Driver &driver)
     ctx.expect(!session.client(index).is_server(), "client role");
   }
 
+  if (count >= driver.caps().max_clients)
+    return; // a lowered cap is capacity's scenario, not this one's
   auto extra = driver.make_endpoint();
   ctx.require(driver.connect(*extra), "extra endpoint starts connect");
   if (driver.caps().client_id_on_connect) {
@@ -780,10 +790,15 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
   const std::size_t extra = session.add_client();
   const bool started = driver.connect(session.client(extra));
   session.refresh_pump();
-  if (caps.max_clients == std::numeric_limits<std::size_t>::max()) {
-    ctx.require(started, "extra local client starts");
-    ctx.expect(wait_for_connected(session, endpoint_name(extra), kServerPeer),
-               "extra local client connects (no local cap)");
+  if (caps.synchronous_connect_rejection) {
+    // In-process, a full server is a false connect: there is no wire
+    // for a terminal event to arrive on, and pretending otherwise
+    // would invent asynchrony the backend does not have.
+    ctx.expect(!started, "extra client refused at capacity");
+    ctx.require(send_text(session.client(0), kServerPeer, "capacity-survivor"),
+                "accepted client still sends after refusal");
+    ctx.expect(wait_for_packet(session, "server", "capacity-survivor").has_value(),
+               "accepted client still works after refusal");
     return;
   }
 
@@ -1398,7 +1413,7 @@ inline void print_usage() {
       "\n"
       "Setup and timing:\n"
       "  --clients=N                    Default clients for generic scenarios\n"
-      "  --max-peers=N                  GNS server capacity (default 4)\n"
+      "  --max-peers=N                  Server capacity, both backends (default 4)\n"
       "  --host=127.0.0.1               Socket host/address\n"
       "  --port-base=28100              First GNS port to scan\n"
       "  --timeout-ms=5000              Per-wait timeout\n"
@@ -1533,7 +1548,7 @@ inline std::unique_ptr<Driver> make_driver(std::string_view backend,
                                            const Options &options) {
   (void)options;
   if (backend == "local")
-    return std::make_unique<LocalDriver>();
+    return std::make_unique<LocalDriver>(options);
 #ifdef ONLINE_E2E_WITH_GNS
   if (backend == "gns")
     return std::make_unique<GnsDriver>(options);

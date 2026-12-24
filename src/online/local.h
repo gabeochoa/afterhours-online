@@ -36,6 +36,7 @@ struct LocalHub {
   // the hub, so nobody can send to them and they have seen no event.
   std::vector<Parked> parked;
   AdmissionPolicy admission_policy;
+  std::size_t max_peers = 0; // the listening endpoint's; 0 is uncapped
   std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
   bool has_server = false;
@@ -43,8 +44,16 @@ struct LocalHub {
 
 class LocalTransport final : public Transport {
 public:
-  explicit LocalTransport(std::shared_ptr<LocalHub> hub)
-      : hub_(std::move(hub)) {}
+  // max_peers means what it means on GnsTransport, with one deliberate
+  // difference: 0, the default, is uncapped. In-process topology is
+  // what existing games and tests built on, and a cap appearing under
+  // them would be a behaviour change nobody asked for; a server that
+  // wants the socket backend's contract in its tests asks for a number.
+  explicit LocalTransport(std::shared_ptr<LocalHub> hub,
+                          std::size_t max_peers = 0)
+      : hub_(std::move(hub)), max_peers_(max_peers) {}
+
+  [[nodiscard]] std::size_t max_peers() const { return max_peers_; }
 
   ~LocalTransport() override { close(); }
 
@@ -57,6 +66,7 @@ public:
     inbox = std::make_shared<LocalHub::Inbox>();
     hub_->inboxes[kServerPeer] = inbox;
     hub_->admission_policy = admission_policy;
+    hub_->max_peers = max_peers_;
     hub_->listen_port = port;
     hub_->has_server = true;
     local_id_ = kServerPeer;
@@ -78,10 +88,15 @@ public:
       std::lock_guard lock(hub_->mutex);
       if (!hub_->has_server)
         return false;
+      // Capacity first, as on GNS: a policy cannot overfill a server,
+      // and is not asked about a connection there is no room for.
+      if (hub_->max_peers != 0 && hub_->inboxes.size() - 1 >= hub_->max_peers)
+        return false;
       policy = hub_->admission_policy;
       request.listen_port = hub_->listen_port;
       request.connected_peers =
           hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
+      request.max_peers = hub_->max_peers;
     }
     const AdmissionDecision decision =
         detail::evaluate_admission(policy, request);
@@ -93,6 +108,9 @@ public:
       std::lock_guard lock(hub_->mutex);
       if (!hub_->has_server)
         return false; // the server left while its policy was thinking
+      if (decision.kind == AdmissionDecision::Kind::Accept &&
+          hub_->max_peers != 0 && hub_->inboxes.size() - 1 >= hub_->max_peers)
+        return false; // somebody else took the last slot meanwhile
       assigned = hub_->next_peer_id++;
       inbox = std::make_shared<LocalHub::Inbox>();
       if (decision.kind == AdmissionDecision::Kind::Park)
@@ -143,8 +161,9 @@ public:
         request.listen_port = hub_->listen_port;
         request.connected_peers =
             hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
+        request.max_peers = hub_->max_peers;
       }
-      const AdmissionDecision decision =
+      AdmissionDecision decision =
           detail::evaluate_admission(policy, request);
       if (decision.kind == AdmissionDecision::Kind::Park)
         continue;
@@ -159,6 +178,13 @@ public:
         if (it != hub_->parked.end()) {
           still_parked = true;
           hub_->parked.erase(it);
+          // However welcome somebody is, the policy cannot overfill
+          // the server: a parked accept into a full server is a
+          // capacity refusal, exactly as on GNS.
+          if (decision.kind == AdmissionDecision::Kind::Accept &&
+              hub_->max_peers != 0 &&
+              hub_->inboxes.size() - 1 >= hub_->max_peers)
+            decision = AdmissionDecision::reject("server full");
           if (decision.kind == AdmissionDecision::Kind::Accept)
             hub_->inboxes[candidate.peer] = candidate.inbox;
         }
@@ -198,6 +224,7 @@ public:
       if (was_server) {
         hub_->has_server = false;
         hub_->admission_policy = {};
+        hub_->max_peers = 0;
         orphaned = std::move(hub_->parked);
         hub_->parked.clear();
       }
@@ -343,6 +370,7 @@ private:
 
   std::shared_ptr<LocalHub> hub_;
   std::shared_ptr<LocalHub::Inbox> inbox;
+  std::size_t max_peers_ = 0;
   PeerId local_id_ = kInvalidPeer;
   bool server_ = false;
   bool open_ = false;

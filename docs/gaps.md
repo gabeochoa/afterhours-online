@@ -338,8 +338,11 @@ revisit separating lifetime/registry state from endpoint logic then.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
 - Rollback/lockstep. The demonstrated model is authoritative snapshots.
 - More than four remote peers is a constructor argument since
-  2026-12-24 (`GnsTransport(max_peers)`, mig-M15); what remains future
-  scope is proving a large cap under real load, not expressing it.
+  2026-12-24 (`GnsTransport(max_peers)`, mig-M15), and
+  `LocalTransport(hub, max_peers)` carries the same contract
+  in-process, uncapped by default, so the matrix varies one number on
+  both backends; what remains future scope is proving a large cap
+  under real load, not expressing it.
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
 
