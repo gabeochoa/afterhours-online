@@ -290,13 +290,9 @@ static void test_endpoint_and_connect_helpers() {
              v6->port == 9999 &&
              format_endpoint(*v6) == "[2001:db8::1]:9999",
          "endpoint: bracketed IPv6 round-trips");
-  expect(!parse_endpoint("2001:db8::1", 7777),
-         "endpoint: unbracketed IPv6 rejected");
-  expect(!parse_endpoint("bad host!", 7777), "endpoint: bad chars rejected");
-  expect(!parse_endpoint("host:0", 7777), "endpoint: port zero rejected");
-  expect(!parse_endpoint("host:99999", 7777),
-         "endpoint: oversize port rejected");
-  expect(!parse_endpoint("", 7777), "endpoint: empty rejected");
+  for (const char *bad : {"2001:db8::1", "bad host!", "host:0", "host:99999",
+                          "host:-1", ""})
+    expect(!parse_endpoint(bad, 7777), "endpoint: invalid rejected");
 
   ConnectAttempt attempt{12s};
   const auto t0 = ConnectAttempt::Clock::time_point{} + 1s;
@@ -347,7 +343,6 @@ static void test_session_driver() {
     }
     void on_disconnected(PeerId peer, DisconnectReason,
                          std::optional<Side> side) {
-      // Bookkeeping must already be freed when this runs.
       log.push_back("disconnected " + std::to_string(peer) +
                     (side ? " had-side" : " no-side") +
                     (book && !book->side_of(peer) ? " freed" : " LEAK"));
@@ -378,15 +373,11 @@ static void test_session_driver() {
   driver.pump();
   client.close();
   driver.pump();
-  bool saw_packet = false, saw_freed_disconnect = false;
-  for (const auto &line : handler.log) {
-    saw_packet = saw_packet || line == "packet hi";
-    saw_freed_disconnect =
-        saw_freed_disconnect ||
-        line == "disconnected " + std::to_string(client_id) + " had-side freed";
-  }
-  expect(saw_packet, "driver delivers packet to handler");
-  expect(saw_freed_disconnect,
+  expect(std::ranges::contains(handler.log, "packet hi"),
+         "driver delivers packet to handler");
+  expect(std::ranges::contains(
+             handler.log,
+             "disconnected " + std::to_string(client_id) + " had-side freed"),
          "driver frees side before disconnect callback");
 }
 

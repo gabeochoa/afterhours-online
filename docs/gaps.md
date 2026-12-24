@@ -108,14 +108,9 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
-Update (gap/online-session-layer, draft): `src/online/session.h`
-proposes the seam without settling it: `PeerBook<Side>` (peer/side
-assignment, duplicate and capacity handling) and `SessionDriver`
-(transport pump in arrival order, bookkeeping freed before the
-game's disconnect callback), both ECS-free and unit-tested over
-LocalTransport. Owner decision still required: accept this seam and
-build the afterhours-native plugin on it, or reject the ECS layer
-and re-scope this repository as transport-only.
+Update (draft): `session.h` proposes the ECS-free seam
+(`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
+build the native plugin on it, or stay transport-only.
 
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
