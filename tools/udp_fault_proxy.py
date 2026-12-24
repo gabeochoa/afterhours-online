@@ -157,7 +157,11 @@ def main() -> int:
                 sock = key.fileobj
                 try:
                     data, address = sock.recvfrom(65535)
-                except (BlockingIOError, ConnectionResetError):
+                except (BlockingIOError, ConnectionResetError,
+                        ConnectionRefusedError):
+                    # ICMP refused on a connected UDP socket: the peer
+                    # left, or has not arrived yet. Normal UDP life, and
+                    # the first real GNS run found it by crashing.
                     continue
                 if kind == "listener":
                     upstream = clients.get(address)
