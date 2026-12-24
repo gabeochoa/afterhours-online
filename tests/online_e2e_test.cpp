@@ -147,8 +147,6 @@ public:
     caps.client_broadcast_to_clients = true;
     caps.exact_no_delay_label = true;
     caps.terminal_event_on_unreachable = true;
-    // The same number the GNS driver gets, so capacity is one contract
-    // with two implementations rather than a socket-only scenario.
     caps.max_clients = static_cast<std::size_t>(options_.max_peers);
     return caps;
   }
@@ -791,9 +789,7 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
   const bool started = driver.connect(session.client(extra));
   session.refresh_pump();
   if (caps.synchronous_connect_rejection) {
-    // In-process, a full server is a false connect: there is no wire
-    // for a terminal event to arrive on, and pretending otherwise
-    // would invent asynchrony the backend does not have.
+    // In-process refusal is a false connect, not a terminal event.
     ctx.expect(!started, "extra client refused at capacity");
     ctx.require(send_text(session.client(0), kServerPeer, "capacity-survivor"),
                 "accepted client still sends after refusal");
@@ -827,9 +823,6 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
              "accepted client still works after rejection");
 }
 
-
-// Gaps item 9. The policy sees transport facts only, and a refusal is
-// a terminal Rejected on a socket and a false connect in-process.
 static void scenario_admission_reject(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   int requests = 0;
@@ -871,8 +864,6 @@ static void scenario_admission_reject(TestContext &ctx, Driver &driver) {
               "clearing the policy accepts again");
 }
 
-// Park is unaccepted, not slow: no event, no packets, until the game
-// says the match finished loading and asks again.
 static void scenario_admission_park(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   int mode = 0; // 0 park, 1 accept, 2 reject
@@ -924,7 +915,6 @@ static void scenario_admission_park(TestContext &ctx, Driver &driver) {
              "a parked connection can still be refused, terminally");
 }
 
-// What admission knew, carried to the Connected event it caused.
 static void scenario_admission_user_data(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   int requests = 0;
@@ -998,9 +988,6 @@ static void scenario_admission_user_data(TestContext &ctx, Driver &driver) {
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
-  // Four, or the backend's cap when a run lowered it to prove capacity
-  // at another number: this scenario is about concurrent joins, not
-  // about rediscovering the cap.
   const std::size_t kClients =
       std::min<std::size_t>(4, driver.caps().max_clients);
   for (std::size_t i = 0; i < kClients; ++i)

@@ -18,16 +18,9 @@
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
 //
-// Thread safety (mig-M14): every method may be called from any thread,
-// including a server thread polling while the main thread runs a
-// client, which is the topology that asked. One backend-wide recursive
-// lock serialises endpoints, registries, and callbacks; see gns_impl.h
-// for why it is not one lock per endpoint. Two things it does not do:
-// keep a transport alive (destroying one another thread is using is
-// still the caller's bug), and order events between two threads
-// polling the same endpoint. An admission policy runs under the lock,
-// so keep it fast and do not wait in it for a thread that needs the
-// transport.
+// Every method may be called from any thread. Destruction and event
+// order between two threads polling one endpoint stay the caller's.
+// An admission policy runs under the lock: keep it fast.
 
 #include <cstddef>
 #include <memory>
@@ -41,17 +34,10 @@ namespace afterhours::online {
 
 class GnsTransport final : public Transport {
 public:
-  // Remote peers a server endpoint accepts. Four was a hardcoded
-  // constant in the implementation, which made a two-player game's cap
-  // and a sixteen-player game's ceiling the library's decision
-  // (mig-M15). It is a constructor argument because capacity is a
-  // property of the endpoint a game builds, not of one listen() call
-  // among several; 0 is refused at listen() rather than silently
-  // becoming something else.
+  // Capacity is the endpoint's; 0 is refused at listen().
   static constexpr std::size_t kDefaultMaxPeers = 4;
 
-  GnsTransport();
-  explicit GnsTransport(std::size_t max_peers);
+  explicit GnsTransport(std::size_t max_peers = kDefaultMaxPeers);
   ~GnsTransport() override;
 
   bool listen(std::uint16_t port) override;

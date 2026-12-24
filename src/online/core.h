@@ -6,8 +6,8 @@
 
 #include <any>
 #include <cstddef>
-#include <functional>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,14 +32,7 @@ enum class Channel : std::uint8_t {
 
 struct Connected {
   PeerId peer;
-  // Whatever the admission policy attached to this connection, on the
-  // server end only. Admission is the one moment a game knows something
-  // about a connection before it has a PeerId -- which address, which
-  // slot it was saving, why it was let in -- and without a way to carry
-  // that across, the Connected event arrives anonymous and the game
-  // re-derives it or keys a side table by address. Empty when no policy
-  // attached anything, and always empty on a client: the server's notes
-  // are not the client's.
+  // Server only; always empty on a client.
   std::any user_data{};
 };
 
@@ -87,11 +80,8 @@ struct Packet {
 
 using Event = std::variant<Connected, Disconnected, Packet>;
 
-// What a server may know before it accepts a connection (gaps item 9).
-// Transport facts only: there is no name, password, or version here,
-// because the game has not spoken yet. Those are the handshake's job,
-// after admission; this door exists for "not from that address", "not
-// while the match is loading", and "not a fifth spectator".
+// Transport facts only: the game has not spoken yet, so identity is
+// the handshake's job.
 struct AdmissionRequest {
   std::string remote_address; // numeric; empty in-process
   std::uint16_t remote_port = 0;
@@ -105,13 +95,9 @@ struct AdmissionDecision {
   enum class Kind { Accept, Reject, Park };
 
   Kind kind = Kind::Accept;
-  // For Reject, words the other end may be shown. For Park, a log line
-  // for the server; the client is told nothing yet, because nothing
-  // has been decided.
+  // Reject: shown to the other end. Park: server log only.
   std::string reason;
-  // Carried to the server's Connected event and kept queryable by
-  // PeerId while the peer is connected. A parked connection keeps its
-  // data; an accept on retry that attaches its own replaces it.
+  // Parked data is kept; a retry accept's own data replaces it.
   std::any user_data;
 
   static AdmissionDecision accept(std::any user_data = {}) {
@@ -130,8 +116,7 @@ using AdmissionPolicy =
     std::function<AdmissionDecision(const AdmissionRequest &)>;
 
 namespace detail {
-// A policy that throws has not accepted anybody. Catching here keeps a
-// game callback from unwinding through a C network callback.
+// A throwing policy rejects; it must not unwind through a C callback.
 inline AdmissionDecision evaluate_admission(const AdmissionPolicy &policy,
                                             const AdmissionRequest &request) {
   if (!policy)
@@ -182,25 +167,15 @@ public:
   [[nodiscard]] virtual bool is_server() const = 0;
   [[nodiscard]] virtual bool is_open() const = 0;
 
-  // Pre-accept policy for a server endpoint. No policy accepts, which
-  // is what every existing game does today. Park holds the connection
-  // unaccepted until retry_parked_admissions() asks the policy again --
-  // explicitly, because a policy re-run every poll is a callback whose
-  // frequency nobody chose. A parked peer has no PeerId and receives
-  // no packets; its own connect deadline may still give up.
+  // Park holds a connection unaccepted (no PeerId, no packets) until
+  // retry_parked_admissions() asks again.
   virtual void set_admission_policy(AdmissionPolicy policy) {
     admission_policy = std::move(policy);
   }
   [[nodiscard]] virtual std::size_t parked_admissions() const { return 0; }
   virtual void retry_parked_admissions() {}
 
-  // Per-connection user data on a server endpoint: what admission
-  // attached, or what the game attached later with
-  // set_peer_user_data(). A copy, because a socket backend's map lives
-  // under a lock other threads hold; put a shared_ptr in it when the
-  // game wants shared mutable state. Erased when the peer disconnects,
-  // which is why Connected carries it too -- a game that needs it at
-  // disconnect time already has its own copy.
+  // A copy, erased on disconnect; use a shared_ptr for shared state.
   [[nodiscard]] virtual std::any peer_user_data(PeerId) const { return {}; }
   virtual bool set_peer_user_data(PeerId, std::any) { return false; }
 
