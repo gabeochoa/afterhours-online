@@ -812,9 +812,6 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
              "accepted client still works after rejection");
 }
 
-
-// Gaps item 9. The policy sees transport facts only, and a refusal is
-// a terminal Rejected on a socket and a false connect in-process.
 static void scenario_admission_reject(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   int requests = 0;
@@ -856,8 +853,6 @@ static void scenario_admission_reject(TestContext &ctx, Driver &driver) {
               "clearing the policy accepts again");
 }
 
-// Park is unaccepted, not slow: no event, no packets, until the game
-// says the match finished loading and asks again.
 static void scenario_admission_park(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   int mode = 0; // 0 park, 1 accept, 2 reject
@@ -912,9 +907,6 @@ static void scenario_admission_park(TestContext &ctx, Driver &driver) {
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
-  // Four, or the backend's cap when a run lowered it to prove capacity
-  // at another number: this scenario is about concurrent joins, not
-  // about rediscovering the cap.
   const std::size_t kClients =
       std::min<std::size_t>(4, driver.caps().max_clients);
   for (std::size_t i = 0; i < kClients; ++i)

@@ -122,8 +122,6 @@ inline int gns_send_flags(Channel channel) {
 // a connection for capacity, so the client can tell "server full"
 // apart from an ordinary application close.
 inline constexpr int kEndReasonCapacity = 1001;
-// And for a pre-accept policy refusal, so a client can tell "not you,
-// not now" from both capacity and an ordinary close.
 inline constexpr int kEndReasonAdmission = 1002;
 
 inline DisconnectReason map_end_reason(int code, bool problem_locally) {
@@ -163,20 +161,8 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
   return *registry;
 }
 
-// Ports this process already listens on (OG-16).
-//
-// Windows lets a second UDP socket bind a port another socket in the
-// process already holds, so CreateListenSocketIP succeeds twice and
-// which server a client reaches is the operating system's choice.
-// POSIX refuses, which is why this only ever showed up as a Windows
-// XFAIL. The registry makes the answer the library's on every
-// platform: a second listen() on a held port is false, before GNS is
-// asked. It is process-wide because the sockets are; another process
-// holding the port is still the OS's refusal to give.
-//
-// Port 0 is not registered. The OS chooses, this backend cannot read
-// the choice back, and claiming to hold "0" would refuse every other
-// ephemeral listen in the process.
+// Windows lets a second UDP socket bind a held port; this registry
+// refuses it everywhere. Port 0 is unregistered: the OS choice is unreadable.
 inline std::map<std::uint16_t, GnsImplBase *> &gns_bound_ports() {
   static auto *ports = new std::map<std::uint16_t, GnsImplBase *>();
   return *ports;
@@ -246,10 +232,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   PeerId next_peer = kFirstRemotePeer;
   std::deque<Event> pending;
   AdmissionPolicy admission_policy;
-  // Unaccepted connections and the request they arrived with. They are
-  // in the connection registry, so a parked peer who gives up routes
-  // back here and is forgotten, but they have no PeerId and no poll
-  // group: nothing can send to them and nothing they send is read.
+  // In the registry (so giving up routes here), no PeerId or poll group.
   std::map<HSteamNetConnection, AdmissionRequest> parked;
 
   SteamNetworkingConfigValue_t callback_opt() {
@@ -265,7 +248,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
       return false;
     if (!detail::gns_reserve_port(port, this))
       return false;
-    // Set before anything can fail, so every close() below releases it.
+    // Before anything can fail, so close() releases it.
     bound_port = port;
     if (!detail::gns_acquire()) {
       close();
@@ -553,18 +536,13 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
                            false);
   }
 
-  // Ask the policy again about everybody parked. Explicit, never from
-  // poll(): a game knows when its match finished loading, and a
-  // callback re-run per frame is a frequency nobody chose.
   void retry_parked_admissions() {
     std::lock_guard lock(detail::gns_mutex());
     if (!open || !server || iface == nullptr)
       return;
     std::vector<HSteamNetConnection> waiting;
-    for (const auto &[conn, request] : parked) {
+    for (const auto &[conn, request] : parked)
       waiting.push_back(conn);
-      (void)request;
-    }
     for (const HSteamNetConnection conn : waiting) {
       const auto it = parked.find(conn);
       if (it == parked.end())
@@ -579,8 +557,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
       if (decision.kind == AdmissionDecision::Kind::Reject) {
         refuse_connection(conn, detail::kEndReasonAdmission, decision.reason);
       } else if (conn_to_peer.size() >= max_peers) {
-        // The policy cannot overfill the server, however welcome
-        // somebody is.
+        // The policy cannot overfill the server.
         refuse_connection(conn, detail::kEndReasonCapacity, "server full");
       } else {
         (void)accept_connection(conn);

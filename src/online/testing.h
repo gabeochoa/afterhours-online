@@ -340,7 +340,6 @@ public:
   }
 
   void set_admission_policy(AdmissionPolicy policy) override {
-    Transport::set_admission_policy(policy);
     if (inner_)
       inner_->set_admission_policy(std::move(policy));
   }

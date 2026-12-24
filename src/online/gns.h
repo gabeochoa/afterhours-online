@@ -41,17 +41,10 @@ namespace afterhours::online {
 
 class GnsTransport final : public Transport {
 public:
-  // Remote peers a server endpoint accepts. Four was a hardcoded
-  // constant in the implementation, which made a two-player game's cap
-  // and a sixteen-player game's ceiling the library's decision
-  // (mig-M15). It is a constructor argument because capacity is a
-  // property of the endpoint a game builds, not of one listen() call
-  // among several; 0 is refused at listen() rather than silently
-  // becoming something else.
+  // Capacity is the endpoint's; 0 is refused at listen().
   static constexpr std::size_t kDefaultMaxPeers = 4;
 
-  GnsTransport();
-  explicit GnsTransport(std::size_t max_peers);
+  explicit GnsTransport(std::size_t max_peers = kDefaultMaxPeers);
   ~GnsTransport() override;
 
   bool listen(std::uint16_t port) override;
