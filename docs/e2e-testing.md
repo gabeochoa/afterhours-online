@@ -118,10 +118,8 @@ harness is the place to add it.
   CI log without either hiding them or blocking unrelated work.
 
 There are currently no `XFAIL`s on GNS. A second listen on a held port
-is refused by a process-wide registry in the backend (OG-16), not by
-the operating system, because Windows would otherwise let it bind and
-choose a server for you; `lifecycle_double_listen_and_reopen` is the
-same assertion on every platform. The two former early-close gaps
+is refused by a backend registry (OG-16; Windows would bind it). The
+two former early-close gaps
 (`connect_without_server` and `capacity_and_extra_client`) closed on
 2026-11-05: a client connection that ends before `Connected` now queues
 exactly one terminal `Disconnected` event. GNS's unreachable-endpoint
