@@ -1,23 +1,7 @@
-// Firewalls, as far as loopback can spell them (gaps test limits:
-// NAT and firewall behaviour). OG-12's proxy drops a fraction of
-// datagrams and reliable traffic survives; this is the other end,
-// where nothing survives and the question is what the game is told.
-//
-// Four clients against one server, concurrently, because GNS's
-// timeouts are ten seconds and serialising them would make a
-// forty-second test of a ten-second fact:
-//
-// - blocked both ways
-// - blocked up only (the server never hears of it)
-// - blocked down only (the server accepts a client that never learns)
-// - clean, then blocked mid-connection
-//
-// Every client must end with a terminal Disconnected/Unreachable --
-// not a hang, not a silent close, not a connection that looks open
-// forever. Run through tests/run_blocked_udp_e2e.py, which owns the
-// proxies and checks their stats; links like online_gns_test.cpp.
+// Run through tests/run_blocked_udp_e2e.py; links like online_gns_test.cpp.
 #include "../src/online/gns.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -82,10 +66,7 @@ int main(int argc, char *argv[]) {
   const auto deadline = started + 30s;
   bool mid_sent = false;
   auto all_ended = [&] {
-    for (const auto &client : clients)
-      if (!client.ended)
-        return false;
-    return true;
+    return std::ranges::all_of(clients, [](const Client &c) { return c.ended.has_value(); });
   };
   while (std::chrono::steady_clock::now() < deadline && !all_ended()) {
     while (auto event = server.poll()) {

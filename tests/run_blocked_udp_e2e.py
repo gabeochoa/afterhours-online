@@ -1,40 +1,22 @@
 #!/usr/bin/env python3
-"""Firewall shapes through the UDP fault proxy, checked both ways.
-
-    python3 tests/run_blocked_udp_e2e.py --binary build/online-gns-blocked
-
-Four proxies (blocked, up-only, down-only, blocked mid-connection)
-and one GNS binary whose four clients must all end unreachable. The
-proxy stats are checked too: a down-only run whose server never sent
-anything would prove the up-only case twice.
-"""
-
-from __future__ import annotations
+"""Four firewall shapes; all clients unreachable, proxy stats checked."""
 
 import argparse
 import json
-import socket
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from proxy_harness import free_port, start_proxy
 
 SHAPES = {
     "blocked": ["--drop-rate", "1"],
     "up": ["--drop-rate-up", "1", "--drop-rate-down", "0"],
     "down": ["--drop-rate-up", "0", "--drop-rate-down", "1"],
-    # Clean long enough to connect and echo, then the wall.
     "mid": ["--block-after-seconds", "2"],
 }
-
-
-def free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def main() -> int:
@@ -48,21 +30,13 @@ def main() -> int:
     try:
         arguments = [args.binary, "--server-port", str(server_port)]
         for name, faults in SHAPES.items():
-            ready, stats = tmp / f"{name}.json", tmp / f"{name}-stats.json"
-            process = subprocess.Popen(
-                [sys.executable, str(ROOT / "tools" / "udp_fault_proxy.py"),
-                 "--target", f"127.0.0.1:{server_port}",
-                 "--ready-file", str(ready), "--stats-file", str(stats),
-                 *faults])
-            deadline = time.monotonic() + 5
-            while not ready.exists():
-                if time.monotonic() > deadline or process.poll() is not None:
-                    print(f"{name} proxy did not start", file=sys.stderr)
-                    return 1
-                time.sleep(0.01)
+            try:
+                process, port, stats = start_proxy(server_port, tmp, name, faults)
+            except RuntimeError as error:
+                print(error, file=sys.stderr)
+                return 1
             proxies[name] = (process, stats)
-            arguments += [f"--{name}",
-                          str(json.loads(ready.read_text())["port"])]
+            arguments += [f"--{name}", str(port)]
         started = time.monotonic()
         result = subprocess.run(arguments, timeout=60)
         print(f"blocked e2e took {time.monotonic() - started:.1f}s")

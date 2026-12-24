@@ -42,8 +42,6 @@ class Direction:
 
     def transform(self, data: bytes) -> list[tuple[float, bytes]]:
         self.seen += 1
-        # A firewall that arrives mid-match: clean until the deadline,
-        # then nothing, in whichever directions this proxy carries.
         blocked = (self.args.block_after_seconds > 0 and
                    time.monotonic() - self.started >=
                    self.args.block_after_seconds)

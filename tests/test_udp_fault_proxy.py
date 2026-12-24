@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 """Proxy faults against a plain UDP echo server."""
 
-import json
 import socket
-import subprocess
-import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from proxy_harness import finish, start_proxy
 CHECKS = 0
 
 
@@ -48,25 +45,8 @@ class Echo:
 
 
 def run_proxy(echo: Echo, *faults: str):
-    tmp = Path(tempfile.mkdtemp())
-    ready, stats = tmp / "ready.json", tmp / "stats.json"
-    process = subprocess.Popen(
-        [sys.executable, str(ROOT / "tools" / "udp_fault_proxy.py"),
-         "--target", f"127.0.0.1:{echo.port}", "--ready-file", str(ready),
-         "--stats-file", str(stats), *faults],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    deadline = time.monotonic() + 5
-    while not ready.exists():
-        if time.monotonic() > deadline or process.poll() is not None:
-            raise AssertionError(f"proxy did not start: {process.stdout.read()}")
-        time.sleep(0.01)
-    return process, json.loads(ready.read_text())["port"], stats
-
-
-def finish(process, stats_path: Path) -> dict:
-    process.terminate()
-    process.wait(timeout=5)
-    return json.loads(stats_path.read_text())
+    return start_proxy(echo.port, Path(tempfile.mkdtemp()), faults=faults,
+                       capture=True)
 
 
 def exchange(port: int, payloads: list[bytes], wait: float = 0.6) -> list[bytes]:

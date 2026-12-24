@@ -3,20 +3,12 @@
 
 import argparse
 import json
-import socket
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-
-
-def free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+from proxy_harness import finish, free_port, start_proxy
 
 
 def main() -> int:
@@ -30,38 +22,23 @@ def main() -> int:
     parser.add_argument("--corrupt-rate", type=float, default=0.02)
     parser.add_argument("--messages", type=int, default=40)
     args = parser.parse_args()
-
-    tmp = Path(tempfile.mkdtemp())
-    ready, stats = tmp / "ready.json", tmp / "stats.json"
     server_port = free_port()
-    proxy = subprocess.Popen(
-        [sys.executable, str(ROOT / "tools" / "udp_fault_proxy.py"),
-         "--target", f"127.0.0.1:{server_port}",
-         "--seed", str(args.seed),
-         "--drop-rate", str(args.drop_rate),
-         "--latency-ms", str(args.latency_ms),
-         "--jitter-ms", str(args.jitter_ms),
-         "--duplicate-rate", str(args.duplicate_rate),
-         "--corrupt-rate", str(args.corrupt_rate),
-         "--ready-file", str(ready), "--stats-file", str(stats)])
+    faults = [item for name in ("seed", "drop_rate", "latency_ms", "jitter_ms",
+                                "duplicate_rate", "corrupt_rate")
+              for item in (f"--{name.replace('_', '-')}", str(getattr(args, name)))]
     try:
-        deadline = time.monotonic() + 5
-        while not ready.exists():
-            if time.monotonic() > deadline or proxy.poll() is not None:
-                print("proxy did not start", file=sys.stderr)
-                return 1
-            time.sleep(0.01)
-        proxy_port = json.loads(ready.read_text())["port"]
+        proxy, proxy_port, stats = start_proxy(
+            server_port, Path(tempfile.mkdtemp()), faults=faults)
+    except RuntimeError as error:
+        print(error, file=sys.stderr)
+        return 1
+    try:
         result = subprocess.run(
             [args.binary, "--server-port", str(server_port),
              "--proxy-port", str(proxy_port),
-             "--messages", str(args.messages)],
-            timeout=60)
+             "--messages", str(args.messages)], timeout=60)
     finally:
-        proxy.terminate()
-        proxy.wait(timeout=5)
-
-    observed = json.loads(stats.read_text())
+        observed = finish(proxy, stats)
     print(f"proxy stats: {json.dumps(observed)}")
     if result.returncode != 0:
         print("GNS did not get every reliable message through", file=sys.stderr)
