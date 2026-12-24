@@ -117,6 +117,14 @@ LocalTransport. Owner decision still required: accept this seam and
 build the afterhours-native plugin on it, or reject the ECS layer
 and re-scope this repository as transport-only.
 
+Update (2026-12-24, stacked on #2): `src/online/handshake.h` adds
+`HandshakeServer<Side, Hello, Welcome>` over the session's PeerBook:
+decode, validate with a reason, assign, Welcome, or Bye-then-drop for
+malformed, rejected, and full, with a duplicate Hello resending the
+same Welcome. Schemas, dispatch, and identity rules stay in the game
+callbacks. This does not settle the ECS decision above; it removes
+the handshake state from what a second game would copy either way.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
