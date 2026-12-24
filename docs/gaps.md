@@ -95,15 +95,8 @@ OS with an `AddressFamilyPolicy`; GNS reports `last_connect_error()`.
 An accepted-but-unreachable address is a Disconnected event, not a
 retry.
 
-IPv6 is exercised end to end as of the same day, stacked on that:
-`tests/online_gns_ipv6_test.cpp` connects `[::1]` and an IPv6-only
-`localhost` over real GNS, with an IPv4 client on the same listen
-socket at the same time and one broadcast reaching both families.
-`listen()` clears a `SteamNetworkingIPAddr`, which is `[::]`, and GNS
-does serve both families from it on macOS; that was a claim only a
-socket could settle, and the test skips on a host that cannot bind
-`::1` rather than failing. Not proven: a global IPv6 address, another
-machine, or Windows, where dual-stack sockets have their own history.
+`tests/online_gns_ipv6_test.cpp` proves `[::]` dual-stack on macOS
+(skips without `::1`). Not proven: global IPv6, another machine, Windows.
 
 ### 5. The ECS layer from the original plan is absent
 

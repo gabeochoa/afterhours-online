@@ -1,15 +1,7 @@
-// IPv6 end to end over real GNS (gaps item 4 residue). OG-06 resolves
-// names, re-brackets IPv6 literals for GNS, and tests localhost -- under
-// a prefer-IPv4 policy, so the packet that crossed was IPv4 and the
-// IPv6 path stayed unproven, listen side included: gns listen() clears
-// a SteamNetworkingIPAddr, which is [::], and whether GNS serves both
-// families from that socket is a claim only a socket can settle.
-//
-// So: one server, a client that can only be IPv6 (the ::1 literal, then
-// localhost under an IPv6-only policy), and an IPv4 client on the same
-// port at the same time. Links like online_gns_test.cpp.
+// Links like online_gns_test.cpp. Skips if ::1 cannot bind.
 #include "../src/online/gns.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <thread>
@@ -37,9 +29,6 @@ static void check(bool cond, const char *what) {
   }
 }
 
-// A host with IPv6 switched off should skip, not fail a library test.
-// Binding ::1 is the honest probe: getaddrinfo happily returns ::1 for
-// localhost on machines that cannot use it.
 static bool ipv6_loopback_usable() {
 #ifdef _WIN32
   WSADATA data;
@@ -68,7 +57,6 @@ static bool ipv6_loopback_usable() {
 
 namespace {
 
-// Pump until `done` or the deadline, collecting what each end saw.
 struct Seen {
   bool connected = false;
   std::vector<std::string> packets;
@@ -84,10 +72,7 @@ void pump(GnsTransport &transport, Seen &seen) {
 }
 
 bool arrived(const Seen &seen, const char *text) {
-  for (const auto &packet : seen.packets)
-    if (packet == text)
-      return true;
-  return false;
+  return std::ranges::contains(seen.packets, text);
 }
 
 template <typename Done>
@@ -96,15 +81,16 @@ bool run_until(GnsTransport &server, Seen &server_seen,
                Done done) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(8);
-  while (std::chrono::steady_clock::now() < deadline && !done()) {
+  auto pump_all = [&] {
     pump(server, server_seen);
     for (auto &[transport, seen] : clients)
       pump(*transport, *seen);
+  };
+  while (std::chrono::steady_clock::now() < deadline && !done()) {
+    pump_all();
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
-  pump(server, server_seen);
-  for (auto &[transport, seen] : clients)
-    pump(*transport, *seen);
+  pump_all();
   return done();
 }
 
@@ -127,7 +113,6 @@ int main() {
   check(port != 0, "server listens");
   Seen server_seen;
 
-  // The literal can only be IPv6, brackets and all.
   GnsTransport v6;
   Seen v6_seen;
   check(v6.connect("[::1]", port), "[::1] starts a connect");
@@ -141,8 +126,6 @@ int main() {
                   [&] { return arrived(server_seen, "over v6"); }),
         "and the packet crossed");
 
-  // Same server, same port, IPv4 at the same time: [::] is dual-stack
-  // in practice, not just in the struct comment.
   GnsTransport v4;
   Seen v4_seen;
   check(v4.connect("127.0.0.1", port), "127.0.0.1 starts a connect too");
@@ -161,19 +144,17 @@ int main() {
                   }),
         "one broadcast reaches both families");
 
-  // A name under an IPv6-only policy, so localhost cannot quietly be v4.
   GnsTransport named;
   Seen named_seen;
   named.set_address_family_policy(AddressFamilyPolicy::IPv6Only);
   check(named.connect("localhost", port),
         "localhost under IPv6-only starts a connect");
-  check(run_until(
-            server, server_seen,
-            {{&v6, &v6_seen}, {&v4, &v4_seen}, {&named, &named_seen}},
-            [&] { return named_seen.connected; }),
+  check(run_until(server, server_seen,
+                  {{&v6, &v6_seen}, {&v4, &v4_seen}, {&named, &named_seen}},
+                  [&] { return named_seen.connected; }),
         "and connects over the family the policy named");
 
-  std::printf("online_gns_ipv6_test: %d/%d checks passed\n",
-              checks - failures, checks);
+  std::printf("online_gns_ipv6_test: %d/%d checks passed\n", checks - failures,
+              checks);
   return failures > 0 ? 1 : 0;
 }
