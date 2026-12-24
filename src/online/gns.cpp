@@ -14,7 +14,6 @@
 
 namespace afterhours::online {
 
-GnsTransport::GnsTransport() : impl_(std::make_unique<Impl>()) {}
 GnsTransport::GnsTransport(std::size_t max_peers)
     : impl_(std::make_unique<Impl>(max_peers)) {}
 GnsTransport::~GnsTransport() { impl_->close(); }

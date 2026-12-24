@@ -1,10 +1,4 @@
-// OG-16: a second listen on a held port is the library's refusal, on
-// every platform. Links like online_gns_test.cpp.
-//
-// On POSIX the OS would refuse anyway, so this test cannot tell the
-// registry from the kernel there; what it pins is the contract and the
-// release paths. Windows is where the registry is the only thing
-// between a game and two servers on one port.
+// Links like online_gns_test.cpp. POSIX cannot tell registry from kernel.
 #include "../src/online/gns.h"
 
 #include <chrono>
@@ -32,9 +26,7 @@ static std::uint16_t listen_somewhere(GnsTransport &server,
   return 0;
 }
 
-// GNS closes a listen socket on its socket thread, so the OS port can
-// outlive close() by a few milliseconds. The registry is released
-// synchronously; this waits for the kernel, with a deadline.
+// GNS closes listen sockets on its thread; wait for the kernel.
 static bool listen_eventually(GnsTransport &server, std::uint16_t port) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(3);
@@ -66,7 +58,6 @@ int main() {
   check(third.is_server() && third.local_peer_id() == kServerPeer,
         "who is a real server, not a registry entry");
 
-  // Same endpoint, close and reopen: the matrix scenario, at this layer.
   third.close();
   check(listen_eventually(third, port), "and the same endpoint can reopen it");
   third.close();

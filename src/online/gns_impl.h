@@ -140,20 +140,8 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
   return *registry;
 }
 
-// Ports this process already listens on (OG-16).
-//
-// Windows lets a second UDP socket bind a port another socket in the
-// process already holds, so CreateListenSocketIP succeeds twice and
-// which server a client reaches is the operating system's choice.
-// POSIX refuses, which is why this only ever showed up as a Windows
-// XFAIL. The registry makes the answer the library's on every
-// platform: a second listen() on a held port is false, before GNS is
-// asked. It is process-wide because the sockets are; another process
-// holding the port is still the OS's refusal to give.
-//
-// Port 0 is not registered. The OS chooses, this backend cannot read
-// the choice back, and claiming to hold "0" would refuse every other
-// ephemeral listen in the process.
+// Windows lets a second UDP socket bind a held port; this registry
+// refuses it everywhere. Port 0 is unregistered: the OS choice is unreadable.
 inline std::mutex &gns_bound_ports_mutex() {
   static auto *mutex = new std::mutex();
   return *mutex;
@@ -246,7 +234,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
       return false;
     if (!detail::gns_reserve_port(port, this))
       return false;
-    // Set before anything can fail, so every close() below releases it.
+    // Before anything can fail, so close() releases it.
     bound_port = port;
     if (!detail::gns_acquire()) {
       close();
