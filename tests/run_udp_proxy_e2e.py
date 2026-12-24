@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Run GNS through the UDP fault proxy and check the faults happened.
-
-    python3 tests/run_udp_proxy_e2e.py --binary build/online-gns-proxy-test
-
-A green run means two things, and both are checked: every reliable
-message arrived, and the proxy's own stats show datagrams were really
-dropped in both directions. Either alone is a test of nothing.
-"""
-
-from __future__ import annotations
+"""GNS through the fault proxy; checks delivery and that drops happened."""
 
 import argparse
 import json

@@ -1,17 +1,5 @@
-// Sequential matches, for as long as you are willing to wait (OG-12).
-//
-//   online-soak-test [--backend local|gns] [--rounds N] [--seconds S]
-//                    [--messages N] [--port-base N]
-//
-// One server, match after match: clients join, every reliable message
-// is echoed and counted, clients leave, the next match joins the same
-// server. That is the shape a hours-long server actually has, and the
-// one a 24-scenario matrix cannot see: peer ids and registries growing,
-// a slot never freed, a socket per match. Defaults are a CI-sized 20
-// rounds; --seconds is the nightly gate and runs matches until the
-// clock says stop, however many that is.
-//
-// GNS is compiled in with -DONLINE_SOAK_WITH_GNS, like the e2e matrix.
+// online-soak-test [--backend local|gns] [--rounds N] [--seconds S]
+// GNS with -DONLINE_SOAK_WITH_GNS.
 #include "../src/online/local.h"
 #ifdef ONLINE_SOAK_WITH_GNS
 #include "../src/online/gns.h"
@@ -195,8 +183,6 @@ int main(int argc, char *argv[]) {
 
     for (auto &client : clients)
       client->close();
-    // Let the server see them leave, so the next match is a new match
-    // and not two more peers in the old one.
     int left = 0;
     (void)pump_until(
         {server.get()}, [&] { return left >= 2; },

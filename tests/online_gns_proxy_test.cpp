@@ -1,7 +1,4 @@
-// The GNS half of OG-12: a server here, a client pointed at a UDP
-// fault proxy, and reliable messages that must all arrive anyway.
-// Run through tests/run_udp_proxy_e2e.py, which owns the proxy and
-// checks its stats; links like online_gns_test.cpp.
+// Run through tests/run_udp_proxy_e2e.py; links like online_gns_test.cpp.
 #include "../src/online/gns.h"
 
 #include <chrono>

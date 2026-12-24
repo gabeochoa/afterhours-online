@@ -328,11 +328,8 @@ and Pumpkin Beachball's multi-process game scenarios.
 
 Not covered: another physical machine, a real LAN or public internet
 path, NAT and firewall behavior, Windows/Linux artifacts, and Steam.
-UDP loss below GNS retransmission and sequential-match soak now have
-code (`tools/udp_fault_proxy.py`, `tests/online_soak_test.cpp`,
-OG-12); an hours-long run is a nightly somebody has to actually
-schedule, not a thing a header can claim. The detailed playbook and
-current XFAIL semantics stay in `docs/e2e-testing.md`.
+Wire loss and soak have code (OG-12); an hours-long run still needs a
+scheduled nightly. Playbook: `docs/e2e-testing.md`.
 
 ## Checked: not gaps
 
