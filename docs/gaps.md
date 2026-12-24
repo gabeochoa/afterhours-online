@@ -327,18 +327,9 @@ over Local and real GNS loopback, fault injection above the transport,
 and Pumpkin Beachball's multi-process game scenarios.
 
 Not covered: another physical machine, a real LAN or public internet
-path, NAT, Windows/Linux artifacts, and Steam.
-UDP loss below GNS retransmission and sequential-match soak now have
-code (`tools/udp_fault_proxy.py`, `tests/online_soak_test.cpp`,
-OG-12), and firewall shapes have theirs
-(`tests/run_blocked_udp_e2e.py`): blocked both ways, up only, down
-only, and blocked mid-connection all end in a terminal
-`Disconnected/Unreachable` on loopback, the first three at GNS's
-ten-second connect timeout. A real NAT or a real firewall is still
-manual evidence; loopback cannot spell address translation. An
-hours-long run is a nightly somebody has to actually schedule, not a
-thing a header can claim. The detailed playbook and
-current XFAIL semantics stay in `docs/e2e-testing.md`.
+path, NAT, Windows/Linux artifacts, and Steam. Wire loss, firewall
+shapes, and soak have code; a real NAT/firewall and an hours-long run
+still need manual/nightly evidence. Playbook: `docs/e2e-testing.md`.
 
 ## Checked: not gaps
 

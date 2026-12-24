@@ -226,28 +226,13 @@ real client windows.
 
 ## Below the transport, and for a long time
 
-Fault injection above GNS proves a game can retry. It cannot prove GNS
-retransmits, reorders, or survives a corrupted datagram, because GNS
-never sees those. `tools/udp_fault_proxy.py` sits on the wire instead:
-one upstream socket per client, deterministic from a seed, dropping,
-delaying, jittering, duplicating, and corrupting real datagrams in both
-directions, with stats on exit. `tests/run_udp_proxy_e2e.py` runs GNS
-through it and checks both halves -- every reliable message arrived,
-and datagrams were really dropped -- because either alone is a test of
-nothing. `tests/test_udp_fault_proxy.py` proves the proxy's faults are
-the ones asked for, against a plain UDP echo server.
-`tests/run_blocked_udp_e2e.py` is the far end of the same proxy: total
-loss both ways, up only, down only, and a wall that arrives
-mid-connection (`--block-after-seconds`), four clients concurrently
-because GNS's timeouts are ten seconds and serialising them proves
-nothing extra. Every client must end `Unreachable`, and the proxy
-stats must show each shape was the shape asked for.
-
-`tests/online_soak_test.cpp` is the other axis: one server, sequential
-matches, clients joining and leaving while peer ids and registries
-grow. `--rounds` is CI-sized; `--seconds` is the nightly gate. Neither
-replaces a second machine, a real LAN, or NAT: those are manual
-evidence, and this file should keep saying so.
+`tools/udp_fault_proxy.py` drops, delays, jitters, duplicates, and
+corrupts real datagrams from a seed; `run_udp_proxy_e2e.py` checks both
+delivery and that drops happened, `test_udp_fault_proxy.py` proves the
+faults, and `run_blocked_udp_e2e.py` runs four firewall shapes
+concurrently (GNS timeouts are ten seconds). `online_soak_test.cpp` runs
+sequential matches (`--rounds` CI-sized, `--seconds` nightly). Neither
+replaces a second machine or NAT.
 
 ## Suggested CI tiers
 
