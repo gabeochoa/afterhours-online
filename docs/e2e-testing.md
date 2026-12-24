@@ -239,7 +239,13 @@ the ones asked for, against a plain UDP echo server.
 
 `tests/online_soak_test.cpp` is the other axis: one server, sequential
 matches, clients joining and leaving while peer ids and registries
-grow. `--rounds` is CI-sized; `--seconds` is the nightly gate. Neither
+grow. `--rounds` is CI-sized; `--seconds` is the nightly gate. Resident
+memory is sampled throughout and reported as a regression slope after
+warmup, because an allocator that grows once and holds is not a leak
+and two end samples cannot tell that from a climb;
+`--max-slope-mb-per-1000-rounds` makes it a gate when a nightly is long
+enough to have an honest threshold, and `--self-test` proves the slope
+arithmetic without a network. Neither
 replaces a second machine, a real LAN, or NAT: those are manual
 evidence, and this file should keep saying so.
 
