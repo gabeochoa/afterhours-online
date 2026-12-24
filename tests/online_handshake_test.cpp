@@ -1,6 +1,5 @@
-// OG-19: Hello/Welcome/Bye over the real LocalTransport.
-//   clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror \
-//     tests/online_handshake_test.cpp -o online-handshake-test
+// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
+// tests/online_handshake_test.cpp
 #include "../src/online/handshake.h"
 #include "../src/online/local.h"
 #include "../src/online/serialize.h"
@@ -27,10 +26,6 @@ enum class Side { Left, Right };
 struct Hello {
   std::uint32_t version = 0;
   std::string name;
-};
-struct Welcome {
-  PeerId peer = kInvalidPeer;
-  Side side = Side::Left;
 };
 
 static std::vector<std::byte> encode_hello(const Hello &hello) {
@@ -62,48 +57,42 @@ int main() {
   check(server.listen(7777), "server listens");
   PeerBook<Side> book({Side::Left, Side::Right});
   int spawned = 0;
-  HandshakeServer<Side, Hello, Welcome> handshake(
-      book,
-      {.decode_hello =
-           [](std::span<const std::byte> bytes) -> std::optional<Hello> {
-         Reader reader(bytes);
-         if (reader.u8() != 'H')
-           return std::nullopt;
-         const auto version = reader.u32();
-         const auto name = reader.string();
-         if (!version || !name || !reader.exhausted())
-           return std::nullopt;
-         return Hello{*version, *name};
-       },
-       .validate = [](PeerId, const Hello &hello)
-           -> std::optional<std::string> {
-         if (hello.version != 3)
-           return std::string("version mismatch");
-         if (hello.name.empty())
-           return std::string("name required");
-         return std::nullopt;
-       },
-       .make_welcome =
-           [](PeerId peer, Side side, const Hello &) {
-             return Welcome{peer, side};
-           },
-       .encode_welcome =
-           [](const Welcome &welcome) {
-             Writer writer;
-             writer.u8('W');
-             writer.i32(welcome.peer);
-             writer.u8(welcome.side == Side::Left ? 0 : 1);
-             return writer.bytes();
-           },
-       .encode_bye =
-           [](std::string_view reason) {
-             Writer writer;
-             writer.u8('B');
-             writer.string(std::string(reason));
-             return writer.bytes();
-           },
-       .on_welcomed =
-           [&](PeerId, Side, const Hello &) { spawned++; }});
+  HandshakeServer<Side, Hello> handshake(
+      book, {.decode_hello =
+                 [](std::span<const std::byte> bytes) -> std::optional<Hello> {
+               Reader reader(bytes);
+               if (reader.u8() != 'H')
+                 return std::nullopt;
+               const auto version = reader.u32();
+               const auto name = reader.string();
+               if (!version || !name || !reader.exhausted())
+                 return std::nullopt;
+               return Hello{*version, *name};
+             },
+             .validate = [](PeerId,
+                            const Hello &hello) -> std::optional<std::string> {
+               if (hello.version != 3)
+                 return std::string("version mismatch");
+               if (hello.name.empty())
+                 return std::string("name required");
+               return std::nullopt;
+             },
+             .encode_welcome =
+                 [](PeerId peer, Side side, const Hello &) {
+                   Writer writer;
+                   writer.u8('W');
+                   writer.i32(peer);
+                   writer.u8(side == Side::Left ? 0 : 1);
+                   return writer.bytes();
+                 },
+             .encode_bye =
+                 [](std::string_view reason) {
+                   Writer writer;
+                   writer.u8('B');
+                   writer.string(std::string(reason));
+                   return writer.bytes();
+                 },
+             .on_welcomed = [&](PeerId, Side, const Hello &) { spawned++; }});
 
   auto connect = [&] {
     auto client = std::make_unique<LocalTransport>(hub);
@@ -112,14 +101,15 @@ int main() {
     drain(*client);
     return client;
   };
-  auto say_hello = [&](LocalTransport &client, const std::vector<std::byte> &bytes) {
+  auto say_hello = [&](LocalTransport &client,
+                       const std::vector<std::byte> &bytes) {
     check(client.send(kServerPeer, bytes, Channel::Reliable), "hello sent");
     const auto got = packets(drain(server));
     check(got.size() == 1, "server got one hello");
-    return got.empty() ? HandshakeServer<Side, Hello, Welcome>::Result::Malformed
+    return got.empty() ? HandshakeServer<Side, Hello>::Result::Malformed
                        : handshake.handle_hello(server, got[0]);
   };
-  using Result = HandshakeServer<Side, Hello, Welcome>::Result;
+  using Result = HandshakeServer<Side, Hello>::Result;
 
   auto a = connect();
   check(say_hello(*a, encode_hello({3, "Slime"})) == Result::Welcomed,
@@ -178,7 +168,6 @@ int main() {
   }
   drain(server);
 
-  // Disconnect frees the side for a rejoin, in the same seat.
   handshake.on_disconnected(a->local_peer_id());
   a->close();
   drain(server);
@@ -190,15 +179,8 @@ int main() {
             handshake.malformed() == 1 && handshake.rejected() == 1 &&
             handshake.full_refusals() == 1,
         "every outcome is counted for a HUD or a log");
-  std::printf("  welcomed %llu, duplicate %llu, malformed %llu, rejected "
-              "%llu, full %llu\n",
-              (unsigned long long)handshake.welcomed_total(),
-              (unsigned long long)handshake.duplicates(),
-              (unsigned long long)handshake.malformed(),
-              (unsigned long long)handshake.rejected(),
-              (unsigned long long)handshake.full_refusals());
 
-  std::printf("online_handshake_test: %d/%d checks passed\n",
-              checks - failures, checks);
+  std::printf("online_handshake_test: %d/%d checks passed\n", checks - failures,
+              checks);
   return failures > 0 ? 1 : 0;
 }

@@ -112,13 +112,8 @@ Update (draft): `session.h` proposes the ECS-free seam
 (`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
 build the native plugin on it, or stay transport-only.
 
-Update (2026-12-24, stacked on #2): `src/online/handshake.h` adds
-`HandshakeServer<Side, Hello, Welcome>` over the session's PeerBook:
-decode, validate with a reason, assign, Welcome, or Bye-then-drop for
-malformed, rejected, and full, with a duplicate Hello resending the
-same Welcome. Schemas, dispatch, and identity rules stay in the game
-callbacks. This does not settle the ECS decision above; it removes
-the handshake state from what a second game would copy either way.
+Update (draft): `handshake.h` adds `HandshakeServer<Side, Hello>`
+over the session's PeerBook. It does not settle the ECS decision.
 
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
