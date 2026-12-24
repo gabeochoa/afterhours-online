@@ -99,8 +99,6 @@ inline int gns_send_flags(Channel channel) {
 // a connection for capacity, so the client can tell "server full"
 // apart from an ordinary application close.
 inline constexpr int kEndReasonCapacity = 1001;
-// And for a pre-accept policy refusal, so a client can tell "not you,
-// not now" from both capacity and an ordinary close.
 inline constexpr int kEndReasonAdmission = 1002;
 
 inline DisconnectReason map_end_reason(int code, bool problem_locally) {
@@ -216,10 +214,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   PeerId next_peer = kFirstRemotePeer;
   std::deque<Event> pending;
   AdmissionPolicy admission_policy;
-  // Unaccepted connections and the request they arrived with. They are
-  // in the connection registry, so a parked peer who gives up routes
-  // back here and is forgotten, but they have no PeerId and no poll
-  // group: nothing can send to them and nothing they send is read.
+  // In the registry (so giving up routes here), no PeerId or poll group.
   std::map<HSteamNetConnection, AdmissionRequest> parked;
 
   SteamNetworkingConfigValue_t callback_opt() {
@@ -515,17 +510,12 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
                            false);
   }
 
-  // Ask the policy again about everybody parked. Explicit, never from
-  // poll(): a game knows when its match finished loading, and a
-  // callback re-run per frame is a frequency nobody chose.
   void retry_parked_admissions() {
     if (!open || !server || iface == nullptr)
       return;
     std::vector<HSteamNetConnection> waiting;
-    for (const auto &[conn, request] : parked) {
+    for (const auto &[conn, request] : parked)
       waiting.push_back(conn);
-      (void)request;
-    }
     for (const HSteamNetConnection conn : waiting) {
       const auto it = parked.find(conn);
       if (it == parked.end())
@@ -540,8 +530,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
       if (decision.kind == AdmissionDecision::Kind::Reject) {
         refuse_connection(conn, detail::kEndReasonAdmission, decision.reason);
       } else if (conn_to_peer.size() >= max_peers) {
-        // The policy cannot overfill the server, however welcome
-        // somebody is.
+        // The policy cannot overfill the server.
         refuse_connection(conn, detail::kEndReasonCapacity, "server full");
       } else {
         (void)accept_connection(conn);

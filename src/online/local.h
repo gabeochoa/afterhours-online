@@ -3,7 +3,6 @@
 // In-process transport. It gives games and tests the same server/client
 // topology as a socket backend without sockets, threads, ports, or timing.
 
-#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -25,16 +24,9 @@ struct LocalHub {
     bool removed = false; // dropped by a peer: a later close() must not re-announce it
   };
 
-  struct Parked {
-    PeerId peer = kInvalidPeer;
-    std::shared_ptr<Inbox> inbox;
-  };
-
   mutable std::mutex mutex;
   std::map<PeerId, std::shared_ptr<Inbox>> inboxes;
-  // Connected in every sense except the one that matters: no inbox in
-  // the hub, so nobody can send to them and they have seen no event.
-  std::vector<Parked> parked;
+  std::map<PeerId, std::shared_ptr<Inbox>> parked; // not in inboxes
   AdmissionPolicy admission_policy;
   std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
@@ -68,23 +60,11 @@ public:
   bool connect(std::string_view, std::uint16_t) override {
     if (!hub_ || open_)
       return false;
-    // The policy is game code, so it runs with no hub lock held: a
-    // policy that asks the transport a question must not deadlock on
-    // the connection it is deciding.
-    AdmissionPolicy policy;
-    AdmissionRequest request;
-    request.in_process = true;
-    {
-      std::lock_guard lock(hub_->mutex);
-      if (!hub_->has_server)
-        return false;
-      policy = hub_->admission_policy;
-      request.listen_port = hub_->listen_port;
-      request.connected_peers =
-          hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
-    }
+    const auto snapshot = admission_snapshot();
+    if (!snapshot)
+      return false;
     const AdmissionDecision decision =
-        detail::evaluate_admission(policy, request);
+        detail::evaluate_admission(snapshot->first, snapshot->second);
     if (decision.kind == AdmissionDecision::Kind::Reject)
       return false;
 
@@ -96,17 +76,15 @@ public:
       assigned = hub_->next_peer_id++;
       inbox = std::make_shared<LocalHub::Inbox>();
       if (decision.kind == AdmissionDecision::Kind::Park)
-        hub_->parked.push_back(LocalHub::Parked{assigned, inbox});
+        hub_->parked[assigned] = inbox;
       else
         hub_->inboxes[assigned] = inbox;
     }
     local_id_ = assigned;
     server_ = false;
     open_ = true;
-    if (decision.kind == AdmissionDecision::Kind::Accept) {
-      push_to(kServerPeer, Connected{assigned});
-      push_to(assigned, Connected{kServerPeer});
-    }
+    if (decision.kind == AdmissionDecision::Kind::Accept)
+      announce_connected(assigned);
     return true;
   }
 
@@ -128,52 +106,30 @@ public:
   void retry_parked_admissions() override {
     if (!hub_ || !server_ || !open_)
       return;
-    std::vector<LocalHub::Parked> waiting;
+    std::map<PeerId, std::shared_ptr<LocalHub::Inbox>> waiting;
     {
       std::lock_guard lock(hub_->mutex);
       waiting = hub_->parked;
     }
-    for (const LocalHub::Parked &candidate : waiting) {
-      AdmissionPolicy policy;
-      AdmissionRequest request;
-      request.in_process = true;
-      {
-        std::lock_guard lock(hub_->mutex);
-        policy = hub_->admission_policy;
-        request.listen_port = hub_->listen_port;
-        request.connected_peers =
-            hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
-      }
+    for (const auto &[peer, inbox] : waiting) {
+      const auto snapshot = admission_snapshot();
+      if (!snapshot)
+        return;
       const AdmissionDecision decision =
-          detail::evaluate_admission(policy, request);
+          detail::evaluate_admission(snapshot->first, snapshot->second);
       if (decision.kind == AdmissionDecision::Kind::Park)
         continue;
-      bool still_parked = false;
       {
         std::lock_guard lock(hub_->mutex);
-        const auto it = std::find_if(
-            hub_->parked.begin(), hub_->parked.end(),
-            [&](const LocalHub::Parked &parked) {
-              return parked.peer == candidate.peer;
-            });
-        if (it != hub_->parked.end()) {
-          still_parked = true;
-          hub_->parked.erase(it);
-          if (decision.kind == AdmissionDecision::Kind::Accept)
-            hub_->inboxes[candidate.peer] = candidate.inbox;
-        }
+        if (!hub_->parked.erase(peer))
+          continue; // they gave up while the policy was thinking
+        if (decision.kind == AdmissionDecision::Kind::Accept)
+          hub_->inboxes[peer] = inbox;
       }
-      if (!still_parked)
-        continue; // they gave up while the policy was thinking
-      if (decision.kind == AdmissionDecision::Kind::Accept) {
-        push_to(kServerPeer, Connected{candidate.peer});
-        push_to(candidate.peer, Connected{kServerPeer});
-      } else {
-        std::lock_guard lock(candidate.inbox->mutex);
-        candidate.inbox->removed = true;
-        candidate.inbox->events.emplace_back(
-            Disconnected{kServerPeer, DisconnectReason::Rejected});
-      }
+      if (decision.kind == AdmissionDecision::Kind::Accept)
+        announce_connected(peer);
+      else
+        end_parked(inbox, DisconnectReason::Rejected);
     }
   }
 
@@ -183,18 +139,12 @@ public:
     const PeerId closing = local_id_;
     const bool was_server = server_;
     open_ = false;
-    std::vector<LocalHub::Parked> orphaned;
+    std::map<PeerId, std::shared_ptr<LocalHub::Inbox>> orphaned;
     bool was_parked = false;
     {
       std::lock_guard lock(hub_->mutex);
       hub_->inboxes.erase(closing);
-      const auto it = std::find_if(
-          hub_->parked.begin(), hub_->parked.end(),
-          [&](const LocalHub::Parked &parked) { return parked.peer == closing; });
-      if (it != hub_->parked.end()) {
-        was_parked = true;
-        hub_->parked.erase(it);
-      }
+      was_parked = hub_->parked.erase(closing);
       if (was_server) {
         hub_->has_server = false;
         hub_->admission_policy = {};
@@ -202,12 +152,9 @@ public:
         hub_->parked.clear();
       }
     }
-    // A parked client of a closing server gets an ending, not silence.
-    for (const LocalHub::Parked &parked : orphaned) {
-      std::lock_guard lock(parked.inbox->mutex);
-      parked.inbox->removed = true;
-      parked.inbox->events.emplace_back(
-          Disconnected{kServerPeer, DisconnectReason::ClosedByPeer});
+    for (const auto &[peer, inbox] : orphaned) {
+      (void)peer;
+      end_parked(inbox, DisconnectReason::ClosedByPeer);
     }
     bool announce = !was_parked;
     if (inbox) {
@@ -221,6 +168,7 @@ public:
     local_id_ = kInvalidPeer;
     server_ = false;
   }
+
   bool disconnect(PeerId peer) override {
     if (!open_ || !hub_ || peer == local_id_)
       return false;
@@ -255,8 +203,7 @@ public:
     if (!open_ || to == kInvalidPeer || to == local_id_)
       return false;
     {
-      // A parked endpoint is not in the hub, and a dropped one left it.
-      // Neither gets to keep talking because it still holds an inbox.
+      // Parked or dropped endpoints are not in the hub.
       std::lock_guard lock(hub_->mutex);
       if (!hub_->inboxes.contains(local_id_))
         return false;
@@ -311,6 +258,29 @@ public:
   }
 
 private:
+  // Policy and request under the lock; the policy itself runs unlocked.
+  std::optional<std::pair<AdmissionPolicy, AdmissionRequest>>
+  admission_snapshot() {
+    std::lock_guard lock(hub_->mutex);
+    if (!hub_->has_server)
+      return std::nullopt;
+    AdmissionRequest request;
+    request.in_process = true;
+    request.listen_port = hub_->listen_port;
+    request.connected_peers =
+        hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
+    return std::pair{hub_->admission_policy, request};
+  }
+  void announce_connected(PeerId peer) {
+    push_to(kServerPeer, Connected{peer});
+    push_to(peer, Connected{kServerPeer});
+  }
+  static void end_parked(const std::shared_ptr<LocalHub::Inbox> &inbox,
+                         DisconnectReason reason) {
+    std::lock_guard lock(inbox->mutex);
+    inbox->removed = true;
+    inbox->events.emplace_back(Disconnected{kServerPeer, reason});
+  }
   bool push_to(PeerId to, Event event) {
     std::shared_ptr<LocalHub::Inbox> inbox;
     {
