@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <string>
 
 #include "gns.h"
@@ -136,6 +137,43 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
   return *registry;
 }
 
+// Ports this process already listens on (OG-16).
+//
+// Windows lets a second UDP socket bind a port another socket in the
+// process already holds, so CreateListenSocketIP succeeds twice and
+// which server a client reaches is the operating system's choice.
+// POSIX refuses, which is why this only ever showed up as a Windows
+// XFAIL. The registry makes the answer the library's on every
+// platform: a second listen() on a held port is false, before GNS is
+// asked. It is process-wide because the sockets are; another process
+// holding the port is still the OS's refusal to give.
+//
+// Port 0 is not registered. The OS chooses, this backend cannot read
+// the choice back, and claiming to hold "0" would refuse every other
+// ephemeral listen in the process.
+inline std::mutex &gns_bound_ports_mutex() {
+  static auto *mutex = new std::mutex();
+  return *mutex;
+}
+inline std::map<std::uint16_t, GnsImplBase *> &gns_bound_ports() {
+  static auto *ports = new std::map<std::uint16_t, GnsImplBase *>();
+  return *ports;
+}
+inline bool gns_reserve_port(std::uint16_t port, GnsImplBase *owner) {
+  if (port == 0)
+    return true;
+  std::lock_guard lock(gns_bound_ports_mutex());
+  return gns_bound_ports().emplace(port, owner).second;
+}
+inline void gns_release_port(std::uint16_t port, GnsImplBase *owner) {
+  if (port == 0)
+    return;
+  std::lock_guard lock(gns_bound_ports_mutex());
+  const auto it = gns_bound_ports().find(port);
+  if (it != gns_bound_ports().end() && it->second == owner)
+    gns_bound_ports().erase(it);
+}
+
 // GNS reports lifecycle through this one C callback. A known connection
 // routes directly to its owner; a brand-new inbound connection has no
 // PeerId or connection-registry entry yet, so it falls back to the Impl
@@ -174,6 +212,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   PeerId local_id = kInvalidPeer;
 
   HSteamListenSocket listen_sock = k_HSteamListenSocket_Invalid;
+  std::uint16_t bound_port = 0;
   HSteamNetPollGroup poll_group = k_HSteamNetPollGroup_Invalid;
   HSteamNetConnection client_conn = k_HSteamNetConnection_Invalid;
   bool client_connected = false;
@@ -194,8 +233,16 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool listen(std::uint16_t port) {
-    if (open || max_peers == 0 || !detail::gns_acquire())
+    if (open || max_peers == 0)
       return false;
+    if (!detail::gns_reserve_port(port, this))
+      return false;
+    // Set before anything can fail, so every close() below releases it.
+    bound_port = port;
+    if (!detail::gns_acquire()) {
+      close();
+      return false;
+    }
     acquired = true;
     iface = detail::gns_iface();
 
@@ -248,8 +295,10 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   void close() {
-    if (!open && !acquired)
+    if (!open && !acquired && bound_port == 0)
       return;
+    detail::gns_release_port(bound_port, this);
+    bound_port = 0;
     open = false;
     client_connected = false;
     if (iface != nullptr) {
