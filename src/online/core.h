@@ -5,9 +5,11 @@
 // dependency: a game can include it without changing how it links.
 
 #include <cstddef>
+#include <functional>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -75,6 +77,56 @@ struct Packet {
 
 using Event = std::variant<Connected, Disconnected, Packet>;
 
+// What a server may know before it accepts a connection (gaps item 9).
+// Transport facts only: there is no name, password, or version here,
+// because the game has not spoken yet. Those are the handshake's job,
+// after admission; this door exists for "not from that address", "not
+// while the match is loading", and "not a fifth spectator".
+struct AdmissionRequest {
+  std::string remote_address; // numeric; empty in-process
+  std::uint16_t remote_port = 0;
+  std::uint16_t listen_port = 0;
+  std::size_t connected_peers = 0;
+  std::size_t max_peers = 0; // 0 means the backend has no cap
+  bool in_process = false;
+};
+
+struct AdmissionDecision {
+  enum class Kind { Accept, Reject, Park };
+
+  Kind kind = Kind::Accept;
+  // For Reject, words the other end may be shown. For Park, a log line
+  // for the server; the client is told nothing yet, because nothing
+  // has been decided.
+  std::string reason;
+
+  static AdmissionDecision accept() { return {}; }
+  static AdmissionDecision reject(std::string reason) {
+    return {Kind::Reject, std::move(reason)};
+  }
+  static AdmissionDecision park(std::string reason = {}) {
+    return {Kind::Park, std::move(reason)};
+  }
+};
+
+using AdmissionPolicy =
+    std::function<AdmissionDecision(const AdmissionRequest &)>;
+
+namespace detail {
+// A policy that throws has not accepted anybody. Catching here keeps a
+// game callback from unwinding through a C network callback.
+inline AdmissionDecision evaluate_admission(const AdmissionPolicy &policy,
+                                            const AdmissionRequest &request) {
+  if (!policy)
+    return AdmissionDecision::accept();
+  try {
+    return policy(request);
+  } catch (...) {
+    return AdmissionDecision::reject("admission policy failed");
+  }
+}
+} // namespace detail
+
 class Transport {
 public:
   Transport() = default;
@@ -113,12 +165,27 @@ public:
   [[nodiscard]] virtual bool is_server() const = 0;
   [[nodiscard]] virtual bool is_open() const = 0;
 
+  // Pre-accept policy for a server endpoint. No policy accepts, which
+  // is what every existing game does today. Park holds the connection
+  // unaccepted until retry_parked_admissions() asks the policy again --
+  // explicitly, because a policy re-run every poll is a callback whose
+  // frequency nobody chose. A parked peer has no PeerId and receives
+  // no packets; its own connect deadline may still give up.
+  virtual void set_admission_policy(AdmissionPolicy policy) {
+    admission_policy = std::move(policy);
+  }
+  [[nodiscard]] virtual std::size_t parked_admissions() const { return 0; }
+  virtual void retry_parked_admissions() {}
+
   // Connection health for one peer, when the backend can measure it.
   // Backends without a native source return std::nullopt (the default).
   [[nodiscard]] virtual std::optional<ConnectionStats>
   connection_stats(PeerId) const {
     return std::nullopt;
   }
+
+protected:
+  AdmissionPolicy admission_policy;
 };
 
 inline std::vector<std::byte> bytes_from(std::string_view text) {

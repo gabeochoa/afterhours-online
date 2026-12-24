@@ -59,6 +59,17 @@ std::vector<PeerId> GnsTransport::peers() const {
 
 std::size_t GnsTransport::max_peers() const { return impl_->max_peers; }
 
+void GnsTransport::set_admission_policy(AdmissionPolicy policy) {
+  Transport::set_admission_policy(policy);
+  impl_->admission_policy = std::move(policy);
+}
+std::size_t GnsTransport::parked_admissions() const {
+  return impl_->parked.size();
+}
+void GnsTransport::retry_parked_admissions() {
+  impl_->retry_parked_admissions();
+}
+
 bool gns_backend_linked() { return true; }
 
 } // namespace afterhours::online
