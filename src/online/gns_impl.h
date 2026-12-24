@@ -13,10 +13,10 @@
 // then on_status_changed, then close/disconnect last (ordering bugs
 // live in what gets unregistered before a native close).
 //
-// Known seam (docs/gaps.md item 8): acquisition below currently calls
-// the standalone LibV12 accessor itself. The connection logic after
-// acquisition is the part a future steam.cpp should share once each
-// backend TU owns its own init/accessor choice.
+// Acquisition is not here (OG-09): the backend translation unit
+// defines the two functions in networking_bootstrap.h, so this file
+// names no standalone init, accessor, or utils and a future steam.cpp
+// shares everything below.
 //
 // Model follows Pharmasea's internal GNS server/client (listen socket +
 // poll group on the server, single connection on the client, status
@@ -24,8 +24,14 @@
 // on every send path, peer ids are allocated here on the server, and
 // connection events become transport Events instead of game callbacks.
 
+// Interface headers only. steamnetworkingsockets.h is the standalone
+// library's own header, and including it here would make this file
+// standalone-shaped no matter who bootstrapped it. The utils header
+// is for the address ParseString/ToString inlines, which resolve to
+// direct calls or through SteamNetworkingUtils() by the backend
+// TU's macros.
+#include <steam/isteamnetworkingsockets.h>
 #include <steam/isteamnetworkingutils.h>
-#include <steam/steamnetworkingsockets.h>
 
 #include <array>
 #include <cstdint>
@@ -36,6 +42,7 @@
 #include <string>
 
 #include "gns.h"
+#include "networking_bootstrap.h"
 
 namespace afterhours::online::detail {
 
@@ -77,23 +84,10 @@ inline ISteamNetworkingSockets *&gns_iface() {
 inline bool gns_acquire() {
   if (gns_refcount()++ > 0)
     return gns_iface() != nullptr;
-  SteamDatagramErrMsg err;
-  if (!GameNetworkingSockets_Init(nullptr, err)) {
-    gns_refcount() = 0;
-    return false;
-  }
-  gns_iface() = SteamNetworkingSockets_LibV12();
+  gns_iface() = bootstrap_acquire();
   if (gns_iface() == nullptr) {
-    GameNetworkingSockets_Kill();
     gns_refcount() = 0;
     return false;
-  }
-  if (auto *utils = SteamNetworkingUtils_LibV4()) {
-    utils->SetDebugOutputFunction(
-        k_ESteamNetworkingSocketsDebugOutputType_Warning,
-        [](ESteamNetworkingSocketsDebugOutputType, const char *msg) {
-          std::fprintf(stderr, "[gns] %s\n", msg);
-        });
   }
   return true;
 }
@@ -102,10 +96,9 @@ inline void gns_release() {
   if (--gns_refcount() <= 0) {
     gns_refcount() = 0;
     gns_iface() = nullptr;
-    GameNetworkingSockets_Kill();
+    bootstrap_release();
   }
 }
-
 inline int gns_send_flags(Channel channel) {
   switch (channel) {
   case Channel::Reliable:

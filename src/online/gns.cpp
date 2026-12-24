@@ -4,12 +4,12 @@
 // GameNetworkingSockets_s (see scripts/build-gns.sh). Games that never
 // compile this file have no GNS include or link dependency at all.
 //
-// This TU alone defines STEAMNETWORKINGSOCKETS_STANDALONELIB and calls
-// the explicit SteamNetworkingSockets_LibV12() accessor (inside
-// gns_impl.h), so a future steam.cpp can reuse the same implementation
-// with the SteamAPI accessor without macro collisions.
+// This TU alone defines STEAMNETWORKINGSOCKETS_STANDALONELIB and brings
+// the standalone bootstrap, so a future steam.cpp can reuse the same
+// implementation with the SteamAPI accessor and no macro collisions.
 
 #define STEAMNETWORKINGSOCKETS_STANDALONELIB
+#include "gns_bootstrap_standalone.h"
 #include "gns_impl.h"
 
 namespace afterhours::online {
