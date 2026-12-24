@@ -224,9 +224,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     connect_error.clear();
     if (open)
       return false;
-    // Resolve before acquiring GNS: a name that does not exist should
-    // not initialise a network library, and the error is the resolver's
-    // own rather than a bad-address shrug from an IP parser (OG-06).
+    // Resolve first: a bad name should not initialise GNS.
     const ResolveResult resolved = resolve_host(host, port, address_policy);
     if (!resolved.ok()) {
       connect_error = resolved.error;
@@ -239,16 +237,12 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     acquired = true;
     iface = detail::gns_iface();
 
-    // Addresses in policy order, until GNS accepts one. Connect is
-    // asynchronous past this point, so an address GNS accepts and then
-    // cannot reach arrives as a Disconnected event; this loop cannot
-    // honestly retry the next address, and does not pretend to.
+    // First address GNS accepts wins; async failure is a Disconnected
+    // event, not a retry of the next address.
     SteamNetworkingConfigValue_t opt = callback_opt();
     for (const ResolvedAddress &address : resolved.addresses) {
       const std::string target =
-          address.ipv6 ? "[" + address.address + "]:" +
-                             std::to_string(address.port)
-                       : address.address + ":" + std::to_string(address.port);
+          format_endpoint({address.address, address.port, address.ipv6});
       SteamNetworkingIPAddr addr;
       if (!addr.ParseString(target.c_str()))
         continue;

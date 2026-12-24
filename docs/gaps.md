@@ -90,15 +90,10 @@ Decide and document one endpoint contract:
 - endpoint strings that may be DNS names, resolved by the backend with
   explicit resolution errors and an IPv4/IPv6 selection policy.
 
-Resolution (2026-12-24, stacked on #2): the second contract.
-`resolve.h` resolves through the OS with an `AddressFamilyPolicy`
-(prefer IPv4 by default, because LAN hosting and port forwards live
-there; prefer IPv6 and both Only forms available), literals never
-touch DNS, and the GNS backend resolves before initialising GNS so a
-bad name fails with `last_connect_error()` naming it. Connect past
-that is asynchronous, so an accepted-but-unreachable address arrives
-as a Disconnected event and the next address is not retried; the
-header says so rather than implying happy eyeballs.
+Resolution (draft): the second contract. `resolve.h` resolves via the
+OS with an `AddressFamilyPolicy`; GNS reports `last_connect_error()`.
+An accepted-but-unreachable address is a Disconnected event, not a
+retry.
 
 IPv6 is exercised end to end as of the same day, stacked on that:
 `tests/online_gns_ipv6_test.cpp` connects `[::1]` and an IPv6-only
@@ -128,14 +123,9 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
-Update (gap/online-session-layer, draft): `src/online/session.h`
-proposes the seam without settling it: `PeerBook<Side>` (peer/side
-assignment, duplicate and capacity handling) and `SessionDriver`
-(transport pump in arrival order, bookkeeping freed before the
-game's disconnect callback), both ECS-free and unit-tested over
-LocalTransport. Owner decision still required: accept this seam and
-build the afterhours-native plugin on it, or reject the ECS layer
-and re-scope this repository as transport-only.
+Update (draft): `session.h` proposes the ECS-free seam
+(`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
+build the native plugin on it, or stay transport-only.
 
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
@@ -153,17 +143,10 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update (gap/online-session-layer, draft): the timing/buffer half
-landed as headers, unit-tested in `tests/online_core_test.cpp`:
-`snapshot.h` (`SnapshotBuffer<T>` with bounded capacity, fixed-delay
-sampling, stale/duplicate accounting, no extrapolation;
-`RateGate`/`gate_for_hz` wall-clock pacing), `codec.h` (typed-packet
-codec, OG-18), and `endpoint.h` (`parse_endpoint`/`format_endpoint`
-with the syntax-only contract stated in the header, `ConnectAttempt`,
-per-peer `RttTracker`, `EdgeLatch`; OG-20..OG-23). Still open from
-this item: an adaptive interpolation delay based on arrival jitter,
-and input acknowledgement beyond the edge latch. DNS resolution
-(item 4) remains unimplemented by design in this change.
+Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+`codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
+timing/buffer half. Still open: adaptive interpolation delay, input
+acknowledgement beyond the edge latch, and DNS resolution (item 4).
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
