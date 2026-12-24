@@ -14,7 +14,8 @@
 
 namespace afterhours::online {
 
-GnsTransport::GnsTransport() : impl_(std::make_unique<Impl>()) {}
+GnsTransport::GnsTransport(std::size_t max_peers)
+    : impl_(std::make_unique<Impl>(max_peers)) {}
 GnsTransport::~GnsTransport() { impl_->close(); }
 
 bool GnsTransport::listen(std::uint16_t port) { return impl_->listen(port); }
@@ -54,6 +55,8 @@ std::vector<PeerId> GnsTransport::peers() const {
   }
   return out;
 }
+
+std::size_t GnsTransport::max_peers() const { return impl_->max_peers; }
 
 bool gns_backend_linked() { return true; }
 

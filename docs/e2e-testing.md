@@ -25,7 +25,7 @@ Beachball is the reference implementation (`tests/net_probe.cpp` and
 From Pumpkin Beachball, which already has Make targets wired:
 
 ```sh
-make online-e2e-test      # LocalTransport matrix (24 scenarios)
+make online-e2e-test      # LocalTransport matrix (25 scenarios)
 make online-e2e-gns-test  # Local + GNS over real UDP loopback
 make online-e2e           # transport matrix + default game-process scenarios
 make online-test          # the above plus the original GNS smoke test
@@ -137,7 +137,7 @@ scenarios assert the portable parts unconditionally and branch only on caps:
 | Client → client send | Routed directly by the hub | Server-bound; the peer argument does not select a client |
 | Client broadcast | Reaches server and clients | Reaches the server only |
 | Received `UnreliableNoDelay` label | Preserved | Reported as `Unreliable` (GNS message flags only expose reliable) |
-| Peer capacity | Unlimited | 4 remote peers |
+| Peer capacity | Unlimited | 4 remote peers by default, configurable per server endpoint |
 | Unreliable order/loss on loopback | Complete and FIFO | No contract; scenarios only assert progress and no duplication |
 
 When a new backend lands, filling in its caps table is most of the porting
