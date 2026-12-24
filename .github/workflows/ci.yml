@@ -52,8 +52,9 @@ jobs:
       - name: Install static dependencies
         shell: bash
         run: |
-          if [ ! -d vcpkg/.git ]; then
-            git clone --depth 1 https://github.com/microsoft/vcpkg.git vcpkg
+          if [ ! -e vcpkg/bootstrap-vcpkg.sh ]; then # cache has no .git
+            git clone --depth 1 https://github.com/microsoft/vcpkg.git vcpkg-tmp
+            mkdir -p vcpkg && cp -a vcpkg-tmp/. vcpkg/ && rm -rf vcpkg-tmp
           fi
           if [ "$RUNNER_OS" = "Windows" ]; then ext=bat; exe=vcpkg.exe; else ext=sh; exe=vcpkg; fi
           ./vcpkg/bootstrap-vcpkg.$ext -disableMetrics
