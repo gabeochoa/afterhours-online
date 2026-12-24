@@ -213,9 +213,7 @@ static void test_testing_fault_transport() {
          "corrupted sequence packet is rejected");
 }
 
-void test_local_capacity() {
-  // Uncapped by default: a cap appearing under existing games would be
-  // a behaviour change nobody asked for.
+static void test_local_capacity() {
   {
     auto hub = std::make_shared<LocalHub>();
     LocalTransport server(hub);
@@ -227,7 +225,6 @@ void test_local_capacity() {
              "ninth in-process client still connects by default");
     }
   }
-  // Capacity first, and a parked accept into a full server is refused.
   {
     auto hub = std::make_shared<LocalHub>();
     LocalTransport server(hub, 1);

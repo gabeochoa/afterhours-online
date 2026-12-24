@@ -67,8 +67,9 @@ public:
     if (!hub_ || open_)
       return false;
     const auto snapshot = admission_snapshot();
-    if (!snapshot || (snapshot->second.max_peers &&
-                      snapshot->second.connected_peers >= snapshot->second.max_peers))
+    if (!snapshot ||
+        (snapshot->second.max_peers &&
+         snapshot->second.connected_peers >= snapshot->second.max_peers))
       return false; // capacity first: policy is not asked without room
     const AdmissionDecision decision =
         detail::evaluate_admission(snapshot->first, snapshot->second);

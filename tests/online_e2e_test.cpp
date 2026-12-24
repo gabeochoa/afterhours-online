@@ -147,8 +147,6 @@ public:
     caps.client_broadcast_to_clients = true;
     caps.exact_no_delay_label = true;
     caps.terminal_event_on_unreachable = true;
-    // The same number the GNS driver gets, so capacity is one contract
-    // with two implementations rather than a socket-only scenario.
     caps.max_clients = static_cast<std::size_t>(options_.max_peers);
     return caps;
   }
@@ -791,9 +789,7 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
   const bool started = driver.connect(session.client(extra));
   session.refresh_pump();
   if (caps.synchronous_connect_rejection) {
-    // In-process, a full server is a false connect: there is no wire
-    // for a terminal event to arrive on, and pretending otherwise
-    // would invent asynchrony the backend does not have.
+    // In-process refusal is a false connect, not a terminal event.
     ctx.expect(!started, "extra client refused at capacity");
     ctx.require(send_text(session.client(0), kServerPeer, "capacity-survivor"),
                 "accepted client still sends after refusal");
