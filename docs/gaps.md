@@ -117,6 +117,16 @@ LocalTransport. Owner decision still required: accept this seam and
 build the afterhours-native plugin on it, or reject the ECS layer
 and re-scope this repository as transport-only.
 
+Update (ECS adapter draft, stacked on that): `src/online/ecs.h`
+builds the plugin on the seam so the decision has something concrete
+to accept or reject -- `OnlinePlugin<Side>`,
+`ProvidesOnlineSession`, one entity per peer with inbox and outbox,
+poll before game systems, send and reap after them, sides through
+`PeerBook`. It is the only header here that includes Afterhours.
+Schemas, handshake, and snapshots stay in the game, and no consumer
+has adopted it, so the decision is still the owner's: this proves
+the adapter fits, not that a second game wants it.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
