@@ -316,9 +316,7 @@ revisit separating lifetime/registry state from endpoint logic then.
 - NAT hole punching, relay, room codes, and rendezvous.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
 - Rollback/lockstep. The demonstrated model is authoritative snapshots.
-- More than four remote peers is a constructor argument since
-  2026-12-24 (`GnsTransport(max_peers)`, mig-M15); what remains future
-  scope is proving a large cap under real load, not expressing it.
+- Proving a large `GnsTransport(max_peers)` cap under real load.
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
 

@@ -815,9 +815,6 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
-  // Four, or the backend's cap when a run lowered it to prove capacity
-  // at another number: this scenario is about concurrent joins, not
-  // about rediscovering the cap.
   const std::size_t kClients =
       std::min<std::size_t>(4, driver.caps().max_clients);
   for (std::size_t i = 0; i < kClients; ++i)
