@@ -132,15 +132,9 @@ Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
 `codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
 timing/buffer half. Still open: DNS resolution (item 4).
 
-Update (2026-12-24, stacked on #2): the residue is built.
-`AdaptiveInterpolationDelay` in `snapshot.h` measures inter-arrival
-deviation accounting for tick gaps, rises fast and falls slowly, and
-clamps to a tick range; `input_ack.h` carries `InputHistory<T>`
-(sequenced unacked tail, redundant packet tail, bounded with named
-loss) and `InputReceiver` (apply-once in order, gaps/duplicates/stale
-counted, one ack). Prediction and reconciliation stay in the game.
-Proven by `tests/online_adaptive_ack_test.cpp`, including a jump in a
-dropped packet arriving exactly once in the next.
+Update (draft): `AdaptiveInterpolationDelay` and `input_ack.h`
+(`InputHistory<T>`, `InputReceiver`) close this residue; prediction
+stays in the game.
 
 ### 7. Distribution is still a local macOS/Homebrew build
 

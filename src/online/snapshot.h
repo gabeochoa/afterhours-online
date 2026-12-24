@@ -1,9 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cmath>
 #include <deque>
 #include <optional>
 #include <utility>
@@ -118,139 +119,76 @@ private:
   std::uint64_t stale = 0;
 };
 
-// How far behind the newest snapshot to sample, from how snapshots
-// actually arrive (OG-05 residue).
-//
-// A fixed delay is a bet on somebody else's network: six ticks at
-// 20 Hz is 300 ms of input lag on a LAN and still underruns on a bad
-// hotel connection. This measures inter-arrival deviation from the
-// tick period -- accounting for tick gaps, so a missing snapshot that
-// arrives on schedule for its tick is not jitter -- smooths it, and
-// moves the delay toward min + multiple * jitter. It rises fast and
-// falls slowly on purpose: underrunning the buffer is a visible
-// freeze, while a few extra ticks for a second is not, so recovery
-// should not chase the first quiet packet.
-//
-// Feed it every accepted snapshot, then sample_delayed(delay_ticks()).
-// Prediction and reconciliation remain the game's, forever: this only
-// decides where in the buffer to look.
+// Delay from inter-arrival jitter, tick gaps accounted. Rises fast and
+// falls slowly: underrunning freezes, a few extra ticks do not.
 class AdaptiveInterpolationDelay {
 public:
   using Clock = std::chrono::steady_clock;
   using TimePoint = Clock::time_point;
 
-  struct Config {
-    std::chrono::nanoseconds tick_period{std::chrono::milliseconds{50}};
-    std::uint64_t min_delay_ticks = 2;
-    std::uint64_t max_delay_ticks = 16;
-    double jitter_multiple = 2.0;
-  };
+  explicit AdaptiveInterpolationDelay(double hz = 20.0,
+                                      std::uint64_t min_ticks = 2,
+                                      std::uint64_t max_ticks = 16)
+      : period(hz > 0 ? 1.0 / hz : 0.05), min_ticks(min_ticks),
+        max_ticks(std::max(min_ticks, max_ticks)),
+        delay_seconds(static_cast<double>(min_ticks) * period) {}
 
-  explicit AdaptiveInterpolationDelay(Config config) : config(config) {
-    if (this->config.tick_period.count() <= 0)
-      this->config.tick_period = std::chrono::milliseconds{50};
-    this->config.max_delay_ticks = std::max(
-        this->config.min_delay_ticks, this->config.max_delay_ticks);
-    delay_seconds = min_seconds();
-  }
-
-  // Convenience for the rate a game actually sends at.
-  static AdaptiveInterpolationDelay for_hz(double hz,
-                                           std::uint64_t min_ticks = 2,
-                                           std::uint64_t max_ticks = 16) {
-    Config config;
-    if (hz > 0.0)
-      config.tick_period = std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::duration<double>(1.0 / hz));
-    config.min_delay_ticks = min_ticks;
-    config.max_delay_ticks = max_ticks;
-    return AdaptiveInterpolationDelay(config);
-  }
-
-  // False for a stale or duplicate tick, which says nothing about the
-  // network that the buffer did not already count.
   bool observe(std::uint64_t tick, TimePoint now) {
-    if (!has_last) {
-      has_last = true;
-      last_tick = tick;
-      last_arrival = now;
+    if (!last) {
+      last = {{tick, now}};
       return true;
     }
-    if (tick <= last_tick)
+    if (tick <= last->first)
       return false;
-    const double expected =
-        static_cast<double>(tick - last_tick) * period_seconds();
-    const double actual =
-        std::chrono::duration<double>(now - last_arrival).count();
-    last_tick = tick;
-    last_arrival = now;
-    const double deviation = std::fabs(actual - expected);
-    jitter_seconds = has_jitter
+    const double deviation =
+        std::fabs(std::chrono::duration<double>(now - last->second).count() -
+                  static_cast<double>(tick - last->first) * period);
+    last = {{tick, now}};
+    jitter_seconds = samples
                          ? jitter_seconds + (deviation - jitter_seconds) * 0.2
                          : deviation;
-    has_jitter = true;
     ++samples;
-
-    const double target =
-        std::clamp(min_seconds() + config.jitter_multiple * jitter_seconds,
-                   min_seconds(), max_seconds());
-    // Fast up, slow down. See the class comment: the two errors do
-    // not cost the same.
-    const double alpha = target > delay_seconds ? 0.5 : 0.05;
-    delay_seconds += (target - delay_seconds) * alpha;
-    // Asymptotic recovery would keep a whole extra tick forever,
-    // because delay_ticks ceils. Close is arrived.
-    if (std::fabs(target - delay_seconds) < 0.01 * period_seconds())
-      delay_seconds = target;
+    const double min = static_cast<double>(min_ticks) * period;
+    const double target = std::clamp(min + 2.0 * jitter_seconds, min,
+                                     static_cast<double>(max_ticks) * period);
+    delay_seconds +=
+        (target - delay_seconds) * (target > delay_seconds ? 0.5 : 0.05);
+    if (std::fabs(target - delay_seconds) < 0.01 * period)
+      delay_seconds = target; // else ceil keeps an extra tick forever
     return true;
   }
   bool observe(std::uint64_t tick) { return observe(tick, Clock::now()); }
 
   [[nodiscard]] std::uint64_t delay_ticks() const {
-    const auto ticks = static_cast<std::uint64_t>(
-        std::ceil(delay_seconds / period_seconds() - 1e-9));
-    return std::clamp(ticks, config.min_delay_ticks,
-                      config.max_delay_ticks);
+    return std::clamp(
+        static_cast<std::uint64_t>(std::ceil(delay_seconds / period - 1e-9)),
+        min_ticks, max_ticks);
   }
   [[nodiscard]] std::chrono::nanoseconds delay() const {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::duration<double>(delay_seconds));
+    return ns(delay_seconds);
   }
   [[nodiscard]] std::chrono::nanoseconds jitter() const {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::duration<double>(jitter_seconds));
+    return ns(jitter_seconds);
   }
   [[nodiscard]] std::uint64_t sample_count() const { return samples; }
-
-  // A new match or a reconnect is a new network. Keeping the old
-  // jitter would open the match at the previous hotel's delay.
   void reset() {
-    has_last = false;
-    has_jitter = false;
+    last.reset();
     jitter_seconds = 0.0;
     samples = 0;
-    delay_seconds = min_seconds();
+    delay_seconds = static_cast<double>(min_ticks) * period;
   }
 
 private:
-  [[nodiscard]] double period_seconds() const {
-    return std::chrono::duration<double>(config.tick_period).count();
+  static std::chrono::nanoseconds ns(double seconds) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::duration<double>(seconds));
   }
-  [[nodiscard]] double min_seconds() const {
-    return static_cast<double>(config.min_delay_ticks) * period_seconds();
-  }
-  [[nodiscard]] double max_seconds() const {
-    return static_cast<double>(config.max_delay_ticks) * period_seconds();
-  }
-
-  Config config;
-  bool has_last = false;
-  bool has_jitter = false;
-  std::uint64_t last_tick = 0;
-  TimePoint last_arrival{};
+  double period;
+  std::uint64_t min_ticks;
+  std::uint64_t max_ticks;
+  double delay_seconds;
+  std::optional<std::pair<std::uint64_t, TimePoint>> last;
   double jitter_seconds = 0.0;
-  double delay_seconds = 0.0;
   std::uint64_t samples = 0;
 };
-
 } // namespace afterhours::online
