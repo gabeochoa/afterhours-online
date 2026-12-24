@@ -1,25 +1,8 @@
 #!/usr/bin/env python3
-"""A UDP fault proxy: loss below the transport, where retransmission lives.
+"""UDP fault proxy: seeded loss/delay/jitter/dup/corruption, stats on exit.
 
-    python3 tools/udp_fault_proxy.py --listen 127.0.0.1:0 \
-        --target 127.0.0.1:7777 --drop-rate 0.15 --latency-ms 20 \
-        --jitter-ms 15 --seed 7 --ready-file proxy.json
-
-The fault transport in testing.h drops packets above GNS, which proves
-a game can retry. It cannot prove GNS retransmits, reorders, or
-survives a corrupted datagram, because GNS never sees those. This
-sits on the wire instead: point a client at the proxy, the proxy at
-the server, and every datagram in both directions can be dropped,
-delayed, jittered (which is where reordering comes from), duplicated,
-or corrupted, deterministically from a seed.
-
-One upstream socket per client address, so several clients can share
-a proxy and the server still sees distinct peers. Stats are written
-on exit and on SIGTERM, because a fault run that dropped nothing is
-not evidence and the caller should be able to check.
+    python3 tools/udp_fault_proxy.py --target 127.0.0.1:7777 --drop-rate 0.15
 """
-
-from __future__ import annotations
 
 import argparse
 import heapq
@@ -57,7 +40,6 @@ class Direction:
         return self.args.drop_rate if specific is None else specific
 
     def transform(self, data: bytes) -> list[tuple[float, bytes]]:
-        """Datagram in, (delay seconds, datagram) list out. Empty is loss."""
         self.seen += 1
         if self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
             self.dropped += 1
@@ -102,8 +84,6 @@ def main() -> int:
     parser.add_argument("--corrupt-rate", type=float, default=0.0)
     parser.add_argument("--latency-ms", type=float, default=0.0)
     parser.add_argument("--jitter-ms", type=float, default=0.0)
-    parser.add_argument("--seconds", type=float, default=0.0,
-                        help="stop after this long; 0 runs until signalled")
     parser.add_argument("--ready-file", default="")
     parser.add_argument("--stats-file", default="")
     args = parser.parse_args()
@@ -134,8 +114,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, stop)
 
     if args.ready_file:
-        # Atomic, because the caller is spinning on this file existing
-        # and a torn read is a JSON error in somebody else's test.
+        # Atomic: callers spin on this file existing.
         ready = Path(args.ready_file)
         temporary = ready.with_suffix(ready.suffix + ".tmp")
         temporary.write_text(json.dumps(
@@ -144,11 +123,8 @@ def main() -> int:
     print(f"udp_fault_proxy: {args.listen[0]}:{port} -> "
           f"{args.target[0]}:{args.target[1]} seed={args.seed}", flush=True)
 
-    started = time.monotonic()
     try:
         while not stopping:
-            if args.seconds and time.monotonic() - started >= args.seconds:
-                break
             timeout = 0.05
             if queue:
                 timeout = max(0.0, min(timeout, queue[0][0] - time.monotonic()))
@@ -159,9 +135,7 @@ def main() -> int:
                     data, address = sock.recvfrom(65535)
                 except (BlockingIOError, ConnectionResetError,
                         ConnectionRefusedError):
-                    # ICMP refused on a connected UDP socket: the peer
-                    # left, or has not arrived yet. Normal UDP life, and
-                    # the first real GNS run found it by crashing.
+                    # ICMP refused: peer left or has not arrived.
                     continue
                 if kind == "listener":
                     upstream = clients.get(address)
@@ -189,7 +163,6 @@ def main() -> int:
                     else:
                         sock.sendto(payload, dest)
                 except (BlockingIOError, ConnectionResetError, OSError):
-                    # A peer that left mid-delay is normal UDP life.
                     pass
     finally:
         stats = {"port": port, "up": up.stats(), "down": down.stats(),

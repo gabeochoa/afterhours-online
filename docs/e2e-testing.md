@@ -226,28 +226,13 @@ real client windows.
 
 ## Below the transport, and for a long time
 
-Fault injection above GNS proves a game can retry. It cannot prove GNS
-retransmits, reorders, or survives a corrupted datagram, because GNS
-never sees those. `tools/udp_fault_proxy.py` sits on the wire instead:
-one upstream socket per client, deterministic from a seed, dropping,
-delaying, jittering, duplicating, and corrupting real datagrams in both
-directions, with stats on exit. `tests/run_udp_proxy_e2e.py` runs GNS
-through it and checks both halves -- every reliable message arrived,
-and datagrams were really dropped -- because either alone is a test of
-nothing. `tests/test_udp_fault_proxy.py` proves the proxy's faults are
-the ones asked for, against a plain UDP echo server.
-
-`tests/online_soak_test.cpp` is the other axis: one server, sequential
-matches, clients joining and leaving while peer ids and registries
-grow. `--rounds` is CI-sized; `--seconds` is the nightly gate. Resident
-memory is sampled throughout and reported as a regression slope after
-warmup, because an allocator that grows once and holds is not a leak
-and two end samples cannot tell that from a climb;
-`--max-slope-mb-per-1000-rounds` makes it a gate when a nightly is long
-enough to have an honest threshold, and `--self-test` proves the slope
-arithmetic without a network. Neither
-replaces a second machine, a real LAN, or NAT: those are manual
-evidence, and this file should keep saying so.
+`tools/udp_fault_proxy.py` drops, delays, jitters, duplicates, and
+corrupts real datagrams from a seed; `run_udp_proxy_e2e.py` checks both
+delivery and that drops happened, and `test_udp_fault_proxy.py` proves
+the faults. `online_soak_test.cpp` runs sequential matches (`--rounds`
+CI-sized, `--seconds` nightly) and reports resident-memory slope after
+warmup (`--max-slope-mb-per-1000-rounds` gates, `--self-test` checks the
+arithmetic). Neither replaces a second machine or NAT.
 
 ## Suggested CI tiers
 

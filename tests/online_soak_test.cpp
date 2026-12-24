@@ -1,25 +1,6 @@
-// Sequential matches, for as long as you are willing to wait (OG-12).
-//
-//   online-soak-test [--backend local|gns] [--rounds N] [--seconds S]
-//                    [--messages N] [--port-base N]
-//                    [--max-slope-mb-per-1000-rounds X] [--self-test]
-//
-// One server, match after match: clients join, every reliable message
-// is echoed and counted, clients leave, the next match joins the same
-// server. That is the shape a hours-long server actually has, and the
-// one a 24-scenario matrix cannot see: peer ids and registries growing,
-// a slot never freed, a socket per match. Defaults are a CI-sized 20
-// rounds; --seconds is the nightly gate and runs matches until the
-// clock says stop, however many that is.
-//
-// Memory is sampled as resident size and reported as a regression
-// slope, not a first-versus-last difference: an allocator that grows
-// once and then holds is not a leak, and one sample at each end cannot
-// tell that from a slow climb. The slope is report-only unless a gate
-// is asked for, because a twenty-round CI run has no honest threshold
-// and a nightly's threshold belongs to the nightly.
-//
-// GNS is compiled in with -DONLINE_SOAK_WITH_GNS, like the e2e matrix.
+// online-soak-test [--backend local|gns] [--rounds N] [--seconds S]
+//   [--max-slope-mb-per-1000-rounds X] [--self-test]
+// GNS with -DONLINE_SOAK_WITH_GNS. Slope is report-only unless gated.
 #include "../src/online/local.h"
 #ifdef ONLINE_SOAK_WITH_GNS
 #include "../src/online/gns.h"
@@ -59,13 +40,9 @@ struct Options {
   int messages = 10;
   std::uint16_t port_base = 28170;
   double max_slope_mb_per_1000 = -1.0; // negative: report only
-  bool self_test = false;
 };
 
-// Resident bytes, or 0 where the platform will not say. Resident rather
-// than virtual: virtual grows when an allocator reserves an arena it
-// may never touch, which is exactly the false leak this should not
-// report.
+// Resident, not virtual: an untouched arena is not a leak.
 std::size_t resident_bytes() {
 #if defined(__APPLE__)
   mach_task_basic_info info{};
@@ -92,9 +69,7 @@ std::size_t resident_bytes() {
 #endif
 }
 
-// Least-squares slope of y over x. Zero when the samples cannot carry
-// one, which the caller must not mistake for flat -- it checks the
-// sample count first when a gate was asked for.
+// Zero also means too few samples; gate callers check the count.
 double regression_slope(const std::vector<std::pair<double, double>> &samples) {
   if (samples.size() < 2)
     return 0.0;
@@ -121,16 +96,11 @@ int self_test() {
       std::printf("  FAIL: %s\n", what);
     }
   };
-  // A leak of 1 MB every 100 rounds, with allocator noise on top.
   std::vector<std::pair<double, double>> leak;
   for (int round = 0; round <= 1000; round += 50)
     leak.emplace_back(round, 50.0 + round * 0.01 + (round % 150 == 0 ? 0.4 : -0.2));
   check(std::abs(regression_slope(leak) * 1000 - 10.0) < 0.5,
         "a steady climb slopes at its rate through noise");
-  // Grow once in warmup, then hold. The graded samples start after
-  // warmup, so this is flat -- where a first-versus-last difference
-  // over the whole run would call the arena a 20 MB leak, and a
-  // regression that kept the warmup samples would still read +5.
   std::vector<std::pair<double, double>> arena;
   for (int round = 100; round <= 1000; round += 50)
     arena.emplace_back(round, 70.0);
@@ -309,8 +279,6 @@ int main(int argc, char *argv[]) {
 
     for (auto &client : clients)
       client->close();
-    // Let the server see them leave, so the next match is a new match
-    // and not two more peers in the old one.
     int left = 0;
     (void)pump_until(
         {server.get()}, [&] { return left >= 2; },
@@ -333,8 +301,6 @@ int main(int argc, char *argv[]) {
               elapsed);
   if (round == 0)
     return 1;
-  // Warmup is not evidence: the first matches allocate the registries,
-  // buffers, and arenas every later match reuses.
   std::vector<std::pair<double, double>> graded;
   const double warmup = std::max(10.0, round * 0.1);
   for (const auto &sample : memory_samples)

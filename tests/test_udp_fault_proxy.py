@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""The proxy itself, against a plain UDP echo server.
-
-GNS through it is tests/run_udp_proxy_e2e.py; this proves the faults
-are the faults asked for, so a green GNS run cannot mean a proxy that
-quietly forwarded everything.
-"""
-
-from __future__ import annotations
+"""Proxy faults against a plain UDP echo server."""
 
 import json
 import socket
@@ -122,7 +115,6 @@ def main() -> int:
               "latency applies in both directions")
         finish(process, stats)
 
-        # Same seed, same loss pattern: a failing run can be replayed.
         patterns = []
         for _ in range(2):
             process, port, stats = run_proxy(
