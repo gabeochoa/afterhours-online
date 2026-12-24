@@ -1,12 +1,10 @@
-// OG-05 residue: adaptive interpolation delay and input ack/redundancy.
-//   clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror \
-//     tests/online_adaptive_ack_test.cpp -o online-adaptive-ack-test
+// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
+// tests/online_adaptive_ack_test.cpp
 #include "../src/online/input_ack.h"
 #include "../src/online/snapshot.h"
 
 #include <chrono>
 #include <cstdio>
-#include <string>
 #include <vector>
 
 using namespace afterhours::online;
@@ -25,34 +23,25 @@ static void check(bool cond, const char *what) {
 int main() {
   const auto t0 = AdaptiveInterpolationDelay::Clock::time_point{};
 
-  // A LAN: snapshots on schedule stay at the minimum delay.
   {
-    auto delay = AdaptiveInterpolationDelay::for_hz(20.0, 2, 16);
+    auto delay = AdaptiveInterpolationDelay(20.0, 2, 16);
     for (std::uint64_t tick = 1; tick <= 40; ++tick)
       delay.observe(tick, t0 + std::chrono::milliseconds(50 * tick));
-    std::printf("  lan: %llu ticks, jitter %lldms\n",
-                (unsigned long long)delay.delay_ticks(),
-                (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                    delay.jitter())
-                    .count());
     check(delay.delay_ticks() == 2, "on-schedule arrivals keep the minimum");
     check(!delay.observe(40, t0 + 3s) && !delay.observe(3, t0 + 3s),
           "duplicate and stale ticks say nothing about the network");
   }
 
-  // A missing snapshot that arrives on schedule for its tick is not jitter.
   {
-    auto delay = AdaptiveInterpolationDelay::for_hz(20.0, 2, 16);
+    auto delay = AdaptiveInterpolationDelay(20.0, 2, 16);
     delay.observe(1, t0 + 50ms);
     delay.observe(4, t0 + 200ms);
     delay.observe(5, t0 + 250ms);
     check(delay.delay_ticks() == 2, "tick gaps are accounted, not punished");
   }
 
-  // Hotel wifi: alternating late and bunched arrivals raise the delay,
-  // a quiet network earns it back slowly, and the clamp holds.
   {
-    auto delay = AdaptiveInterpolationDelay::for_hz(20.0, 2, 16);
+    auto delay = AdaptiveInterpolationDelay(20.0, 2, 16);
     auto now = t0;
     std::uint64_t tick = 0;
     delay.observe(++tick, now);
@@ -61,11 +50,6 @@ int main() {
       delay.observe(++tick, now);
     }
     const std::uint64_t jittery = delay.delay_ticks();
-    std::printf("  jittery: %llu ticks, jitter %lldms\n",
-                (unsigned long long)jittery,
-                (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                    delay.jitter())
-                    .count());
     check(jittery > 2, "jitter raises the delay");
     const auto before_recovery = delay.delay();
     now += 50ms;
@@ -78,7 +62,7 @@ int main() {
     }
     check(delay.delay_ticks() == 2, "a quiet network earns the minimum back");
 
-    auto clamped = AdaptiveInterpolationDelay::for_hz(20.0, 2, 4);
+    auto clamped = AdaptiveInterpolationDelay(20.0, 2, 4);
     clamped.observe(1, t0);
     for (std::uint64_t i = 2; i < 40; ++i)
       clamped.observe(i, t0 + std::chrono::seconds(i));
@@ -88,10 +72,9 @@ int main() {
           "a new match is a new network");
   }
 
-  // The delay is what SnapshotBuffer samples with.
   {
     SnapshotBuffer<int> buffer;
-    auto delay = AdaptiveInterpolationDelay::for_hz(20.0, 2, 16);
+    auto delay = AdaptiveInterpolationDelay(20.0, 2, 16);
     for (std::uint64_t tick = 1; tick <= 10; ++tick) {
       buffer.push(tick, static_cast<int>(tick * 10));
       delay.observe(tick, t0 + std::chrono::milliseconds(50 * tick));
@@ -101,7 +84,6 @@ int main() {
     check(sampled == 80, "two ticks behind the newest on a LAN");
   }
 
-  // A jump in a dropped packet arrives in the next one, exactly once.
   {
     struct Input {
       bool jump = false;
@@ -140,7 +122,6 @@ int main() {
           "an ack from the future is not a promise");
   }
 
-  // Gaps, capacity, and honest loss.
   {
     InputReceiver receiver;
     check(receiver.observe(1) == InputReceiver::Observation::New, "first");
