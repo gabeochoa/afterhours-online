@@ -165,14 +165,9 @@ Split acquisition/lifetime from connection logic before adding
 and accessor selection. Add an SDK-gated or fake-interface compile
 check so the seam cannot silently hardcode the standalone path again.
 
-Resolution (2026-12-24, bootstrap only): `networking_bootstrap.h`
-declares the two functions a backend TU defines, the standalone
-init/accessor/utils live in `gns_bootstrap_standalone.h`, and
-`gns_impl.h` includes interface headers only and names no standalone
-symbol. `tests/gns_fake_bootstrap_test.cpp` stands a fake in the seam
-and links with no GNS archive at all, so hardcoding the standalone
-path again stops it linking. Steamworks, lobbies, and identity remain
-future scope; this was the refactor before them, not them.
+Resolution (draft, bootstrap only): `networking_bootstrap.h` is the
+seam; the fake-bootstrap test links with no GNS archive. Steamworks
+remains future scope.
 
 ### 9. Session admission is accept-first, game-reject-later
 
@@ -188,17 +183,9 @@ missing extension point: a consumer callback could inspect native
 connection info (and later an application hello) and accept, reject,
 or park the connection without forking `gns_impl.h`.
 
-Resolution (2026-12-24): `Transport::set_admission_policy` takes a
-callback over transport facts only (numeric remote address and port,
-listen port, connected and maximum peers, in-process) and answers
-accept, reject with a reason, or park. GNS runs it in the Connecting
-callback before accepting, with its own app-range end reason so a
-client can tell a policy refusal from capacity; parked connections
-have no PeerId and no poll group until `retry_parked_admissions()`
-asks again, explicitly. LocalTransport has the same shape, and the
-matrix runs `admission_reject` and `admission_park` on both backends.
-Identity, passwords, and version remain the handshake's, after
-admission, because the game has not spoken yet at this door.
+Resolution (draft): `set_admission_policy` accepts, rejects, or parks
+on transport facts, on both backends (`admission_reject`/`_park`).
+Identity remains the handshake's.
 
 ### 10. Serialization strategy is not settled: hand codec or zpp::bits
 
@@ -337,12 +324,7 @@ revisit separating lifetime/registry state from endpoint logic then.
 - NAT hole punching, relay, room codes, and rendezvous.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
 - Rollback/lockstep. The demonstrated model is authoritative snapshots.
-- More than four remote peers is a constructor argument since
-  2026-12-24 (`GnsTransport(max_peers)`, mig-M15), and
-  `LocalTransport(hub, max_peers)` carries the same contract
-  in-process, uncapped by default, so the matrix varies one number on
-  both backends; what remains future scope is proving a large cap
-  under real load, not expressing it.
+- Proving a large cap under real load (both backends take max_peers).
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
 

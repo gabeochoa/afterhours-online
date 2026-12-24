@@ -14,7 +14,6 @@
 
 namespace afterhours::online {
 
-GnsTransport::GnsTransport() : impl_(std::make_unique<Impl>()) {}
 GnsTransport::GnsTransport(std::size_t max_peers)
     : impl_(std::make_unique<Impl>(max_peers)) {}
 GnsTransport::~GnsTransport() { impl_->close(); }
@@ -77,7 +76,6 @@ std::size_t GnsTransport::max_peers() const {
 
 void GnsTransport::set_admission_policy(AdmissionPolicy policy) {
   std::lock_guard lock(detail::gns_mutex());
-  Transport::set_admission_policy(policy);
   impl_->admission_policy = std::move(policy);
 }
 std::size_t GnsTransport::parked_admissions() const {

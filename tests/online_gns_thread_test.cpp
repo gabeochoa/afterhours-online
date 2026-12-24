@@ -1,11 +1,4 @@
-// mig-M14: the topology that asked -- a server thread polling and
-// echoing while client threads send, plus a thread asking questions
-// and two endpoints racing for one port. Links like online_gns_test.cpp.
-//
-// This is a stress test with exact counts, not a race detector: GNS
-// itself is not TSan-instrumented, so a sanitizer run would mostly
-// report Valve's socket thread. What it proves is that the documented
-// topology runs, delivers everything once, and does not deadlock.
+// Links like online_gns_test.cpp. Stress with exact counts, not TSan.
 #include "../src/online/gns.h"
 
 #include <atomic>
@@ -41,7 +34,6 @@ static bool listen_eventually(GnsTransport &server, std::uint16_t port) {
 }
 
 int main() {
-  // One port, two threads, one server.
   std::uint16_t port = 0;
   for (std::uint16_t candidate = 28060; candidate < 28100; ++candidate) {
     GnsTransport probe;
@@ -67,17 +59,13 @@ int main() {
     go = true;
     one.join();
     two.join();
-    // The probe's kernel socket may still be closing, in which case
-    // nobody wins; what must never happen is two servers.
     check(wins <= 1, "a port race has at most one winner");
-    std::printf("  port race winners: %d\n", wins.load());
   }
 
   GnsTransport server(8);
   std::atomic<int> admissions = 0;
   server.set_admission_policy([&](const AdmissionRequest &) {
     admissions++;
-    // Same-thread reentrancy under the backend lock, on purpose.
     (void)server.parked_admissions();
     return AdmissionDecision::accept();
   });
@@ -153,9 +141,6 @@ int main() {
   server_thread.join();
   questions.join();
 
-  std::printf("  admissions %d, echoed %d, received %d/%d/%d\n",
-              admissions.load(), echoed.load(), received[0], received[1],
-              received[2]);
   check(admissions == kClients, "the policy ran once per connection");
   for (int index = 0; index < kClients; ++index) {
     check(received[index] == kMessages && distinct[index] == kMessages,

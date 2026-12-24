@@ -1,8 +1,6 @@
 #pragma once
 
-// The standalone GameNetworkingSockets bootstrap. Included by gns.cpp
-// only, after it defines STEAMNETWORKINGSOCKETS_STANDALONELIB, and the
-// only file that names the standalone init, accessor, or utils.
+// gns.cpp only, after STEAMNETWORKINGSOCKETS_STANDALONELIB.
 
 #include <steam/isteamnetworkingutils.h>
 #include <steam/steamnetworkingsockets.h>
