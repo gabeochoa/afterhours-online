@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
-"""Compile and run the ECS adapter test against an Afterhours checkout.
+"""Compile and run the ECS test against an Afterhours checkout.
 
     python3 tests/run_ecs_test.py --afterhours ~/w/afterhours
-
-This repository does not vendor Afterhours, on purpose: core.h has no
-ECS dependency and ecs.h is the one header that does. So the path is an
-argument, the revision is printed, and a missing checkout is an error
-naming what to pass rather than a skip that reads as a pass.
 """
-
-from __future__ import annotations
 
 import argparse
 import os
@@ -40,8 +33,7 @@ def main() -> int:
           f"{revision.stdout.strip() or 'unknown revision'}")
 
     with tempfile.TemporaryDirectory() as tmp:
-        # <afterhours/src/...> is how consumers include it, whatever
-        # their checkout folder is called.
+        # Consumers include <afterhours/src/...> whatever the folder is called.
         (Path(tmp) / "afterhours").symlink_to(afterhours)
         binary = Path(tmp) / "online-ecs-test"
         compile_result = subprocess.run(

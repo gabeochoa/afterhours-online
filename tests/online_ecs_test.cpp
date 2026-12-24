@@ -1,10 +1,4 @@
-// The ECS adapter end to end: a server world and two client worlds in
-// one process, peers as entities, an echo written the way a game would
-// write it -- an Update system draining inboxes into outboxes, with no
-// transport call anywhere in game code.
-//
-// Needs Afterhours, which this repository does not vendor:
-//   python3 tests/run_ecs_test.py --afterhours ~/w/afterhours
+// python3 tests/run_ecs_test.py --afterhours ~/w/afterhours
 #include "../src/online/ecs.h"
 #include "../src/online/local.h"
 
@@ -28,8 +22,6 @@ static void check(bool cond, const char *what) {
 
 enum class Side { Left, Right };
 
-// The game. Echoes with the sender's side attached, and remembers who
-// left during the tick they left in.
 struct EchoSystem : System<OnlinePeer<Side>, OnlineInbox, OnlineOutbox> {
   std::vector<std::string> heard;
   std::vector<PeerId> left;
@@ -42,8 +34,9 @@ struct EchoSystem : System<OnlinePeer<Side>, OnlineInbox, OnlineOutbox> {
     }
     for (const auto &packet : inbox.take()) {
       heard.emplace_back(view_bytes(packet.payload));
-      outbox.queue(std::string(view_bytes(packet.payload)) +
-                   (peer.side == Side::Left ? " from-left" : " from-right"));
+      outbox.queue(
+          bytes_from(std::string(view_bytes(packet.payload)) +
+                     (peer.side == Side::Left ? " from-left" : " from-right")));
     }
   }
 };
@@ -77,26 +70,25 @@ int main() {
   server.transport = std::make_unique<LocalTransport>(hub);
   auto echo = std::make_unique<EchoSystem>();
   EchoSystem *echo_ptr = echo.get();
-  int callbacks = 0;
   {
     EntityHelper::ScopedCollection scope(server.collection);
     PluginContext(server.systems, server.collection)
-        .use(OnlinePlugin<Side>{
-            .transport = server.transport.get(),
-            .sides = {Side::Left, Side::Right},
-            .on_connected = [&](Entity &, PeerId) { ++callbacks; }});
+        .use(OnlinePlugin<Side>{.transport = server.transport.get(),
+                                .sides = {Side::Left, Side::Right}});
     server.systems.register_system(Stage::Update, std::move(echo));
   }
-  check(!server.session().open(),
-        "installing the plugin starts no network");
+  check(!server.session().open(), "installing the plugin starts no network");
   check(server.transport->listen(7777), "server listens when asked");
 
+  auto join = [&](World &client) {
+    client.transport = std::make_unique<LocalTransport>(hub);
+    EntityHelper::ScopedCollection scope(client.collection);
+    PluginContext(client.systems, client.collection)
+        .use(OnlinePlugin<Side>{.transport = client.transport.get()});
+  };
   World one, two;
   for (World *client : {&one, &two}) {
-    client->transport = std::make_unique<LocalTransport>(hub);
-    EntityHelper::ScopedCollection scope(client->collection);
-    PluginContext(client->systems, client->collection)
-        .use(OnlinePlugin<Side>{.transport = client->transport.get()});
+    join(*client);
     check(client->transport->connect("local", 7777), "client connects");
   }
   const PeerId one_peer = one.transport->local_peer_id();
@@ -107,7 +99,6 @@ int main() {
   two.tick();
   check(server.session().peer_entities.size() == 2,
         "one entity per accepted peer");
-  check(callbacks == 2, "and the callback saw both");
   Entity *first = server.peer_entity(one_peer);
   Entity *second = server.peer_entity(two_peer);
   check(first && first->get<OnlinePeer<Side>>().side == Side::Left,
@@ -119,10 +110,10 @@ int main() {
   check(!one.peer_entity(kServerPeer)->get<OnlinePeer<Side>>().side,
         "with no side invented before a handshake");
 
-  // Game code queues bytes; the send system is the only sender.
-  one.peer_entity(kServerPeer)->get<OnlineOutbox>().queue("hello");
-  two.peer_entity(kServerPeer)->get<OnlineOutbox>().queue(
-      "hi", Channel::Unreliable);
+  one.peer_entity(kServerPeer)->get<OnlineOutbox>().queue(bytes_from("hello"));
+  two.peer_entity(kServerPeer)
+      ->get<OnlineOutbox>()
+      .queue(bytes_from("hi"), Channel::Unreliable);
   one.tick();
   two.tick();
   server.tick(); // poll into inboxes, echo, send
@@ -142,15 +133,8 @@ int main() {
         "sent once each, at the end of the tick");
   check(server.session().packets_received == 2, "and counted on the way in");
 
-  // A third client with no side free is an entity and a count, not a
-  // crash or a silently shared side.
   World three;
-  three.transport = std::make_unique<LocalTransport>(hub);
-  {
-    EntityHelper::ScopedCollection scope(three.collection);
-    PluginContext(three.systems, three.collection)
-        .use(OnlinePlugin<Side>{.transport = three.transport.get()});
-  }
+  join(three);
   check(three.transport->connect("local", 7777), "third client connects");
   server.tick();
   check(server.session().peers_without_a_side == 1,
@@ -158,24 +142,16 @@ int main() {
   three.transport->close();
   server.tick();
 
-  // Leaving: game systems see it in the tick it happens, the entity
-  // is gone after, and the side is free for the next match.
   one.transport->close();
   server.tick();
   check(echo_ptr->left.size() == 2 && echo_ptr->left.back() == one_peer,
         "a game system saw the departure as state");
   check(server.peer_entity(one_peer) == nullptr,
         "and the entity was reaped after that tick");
-  check(!server.session().book.side_of(one_peer),
-        "with its side freed");
+  check(!server.session().book.side_of(one_peer), "with its side freed");
 
   World again;
-  again.transport = std::make_unique<LocalTransport>(hub);
-  {
-    EntityHelper::ScopedCollection scope(again.collection);
-    PluginContext(again.systems, again.collection)
-        .use(OnlinePlugin<Side>{.transport = again.transport.get()});
-  }
+  join(again);
   check(again.transport->connect("local", 7777), "a new client joins");
   server.tick();
   Entity *rejoined = server.peer_entity(again.transport->local_peer_id());

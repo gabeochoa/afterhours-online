@@ -112,15 +112,9 @@ Update (draft): `session.h` proposes the ECS-free seam
 (`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
 build the native plugin on it, or stay transport-only.
 
-Update (ECS adapter draft, stacked on that): `src/online/ecs.h`
-builds the plugin on the seam so the decision has something concrete
-to accept or reject -- `OnlinePlugin<Side>`,
-`ProvidesOnlineSession`, one entity per peer with inbox and outbox,
-poll before game systems, send and reap after them, sides through
-`PeerBook`. It is the only header here that includes Afterhours.
-Schemas, handshake, and snapshots stay in the game, and no consumer
-has adopted it, so the decision is still the owner's: this proves
-the adapter fits, not that a second game wants it.
+Update (draft): `ecs.h` builds the plugin on the seam, the only header
+that includes Afterhours. No consumer has adopted it; the decision is
+still the owner's.
 
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
