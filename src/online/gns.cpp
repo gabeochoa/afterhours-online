@@ -10,10 +10,7 @@
 // with the SteamAPI accessor without macro collisions.
 
 #define STEAMNETWORKINGSOCKETS_STANDALONELIB
-// The archives this library ships are static, and without this the
-// Windows headers declare every entry point dllimport and the link
-// asks for __imp_ symbols no static library has. CI found it; a Mac
-// never could.
+// Without this, Windows declares dllimport __imp_ symbols.
 #define STEAMNETWORKINGSOCKETS_STATIC_LINK
 #include "gns_impl.h"
 

@@ -1,12 +1,5 @@
 #!/bin/sh
-# Fail if a shipped binary still loads GNS's dependency chain dynamically.
-#
-#   sh scripts/check-dynamic-deps.sh path/to/game
-#
-# A static libGameNetworkingSockets_s.a proves nothing on its own: the
-# Homebrew build linked protobuf/Abseil/OpenSSL dylibs that only existed
-# on the build machine. System libraries (libSystem, libc, ws2_32, the
-# system zlib) are fine and are not what this looks for.
+# Fail if a binary loads GNS/protobuf/Abseil/OpenSSL dynamically.
 set -eu
 
 BIN="${1:?usage: check-dynamic-deps.sh <binary>}"

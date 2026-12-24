@@ -1,7 +1,5 @@
 #!/bin/sh
-# Print the release-artifact platform id for this machine, or fail loudly.
-# One spelling, used by package, fetch, and CI, so an artifact cannot be
-# built under one name and fetched under another.
+# Release platform id for this machine, or fail.
 set -eu
 
 os="$(uname -s 2>/dev/null || echo unknown)"

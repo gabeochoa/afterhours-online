@@ -1,11 +1,5 @@
 #!/bin/sh
-# Package vendor/gns/ as a release artifact plus its SHA256 line.
-#
-#   sh scripts/package-gns.sh [output-dir]
-#
-# Prints "<archive> <sha256>" on the last line, which is what CI collects
-# into SHA256SUMS. The archive holds gns/ at its top level, never a
-# developer's absolute vendor path.
+# Package vendor/gns/ plus SHA256: package-gns.sh [output-dir]
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

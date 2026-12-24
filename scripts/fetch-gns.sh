@@ -1,14 +1,6 @@
 #!/bin/sh
-# Fetch a CI-built static GNS artifact into vendor/gns/, checksum first.
-#
-#   sh scripts/fetch-gns.sh --tag gns-v1.6.1-1
-#   sh scripts/fetch-gns.sh --from-file dist/afterhours-gns-macos-arm64.tar.gz \
-#       --sums dist/SHA256SUMS
-#
-# --from-file is the same verification and extraction path CI's
-# fresh-clone job runs against a workflow artifact, so the release path
-# is exercised before any release exists. There is no unverified mode:
-# an archive without a matching SHA256 line is refused.
+# Fetch static GNS into vendor/gns/: --tag T | --from-file A [--sums F]
+# No unverified mode.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -41,7 +33,6 @@ if [ -n "$FROM_FILE" ]; then
   [ -f "$FROM_FILE" ] || { echo "fetch-gns: no such file: $FROM_FILE" >&2; exit 1; }
   cp "$FROM_FILE" "$TMP/$NAME"
   if [ -z "$SUMS" ]; then
-    # package-gns.sh writes <archive>.sha256 beside the archive.
     if [ -f "$FROM_FILE.sha256" ]; then
       SUMS="$FROM_FILE.sha256"
     else
@@ -81,7 +72,6 @@ if [ "$ACTUAL" != "$EXPECTED" ]; then
   exit 1
 fi
 
-# Refuse an archive that is not exactly gns/ at the top, before extracting.
 if tar -tzf "$TMP/$NAME" | grep -qv '^gns\(/\|$\)'; then
   echo "fetch-gns: archive contains paths outside gns/" >&2
   exit 1

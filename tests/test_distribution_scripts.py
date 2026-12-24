@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
-"""Package/fetch round-trip for the GNS distribution scripts.
+"""Package/fetch round-trip with a fake archive."""
 
-Uses a fake archive in a temp copy of scripts/: what is under test is
-the checksum, platform naming, and path refusal, not GameNetworkingSockets.
-CI's fresh-clone job is the real-artifact proof.
-"""
-
-from __future__ import annotations
-
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -60,7 +54,6 @@ def main() -> int:
         check(archive.is_file(), "package writes the platform archive")
         check(Path(str(archive) + ".sha256").is_file(), "package writes its sha256")
 
-        # A consumer checkout with no vendor/ at all.
         consumer = base / "consumer"
         shutil.copytree(ROOT / "scripts", consumer / "scripts")
         sh(consumer, "scripts/fetch-gns.sh", "--from-file", str(archive))
@@ -70,20 +63,17 @@ def main() -> int:
         check(link.index("GameNetworkingSockets") < link.index("protobuf"),
               "link line puts GNS before its dependencies")
 
-        # Tampered archive: same name, different bytes, old checksum.
         archive.write_bytes(archive.read_bytes() + b"tamper")
         result = sh(consumer, "scripts/fetch-gns.sh", "--from-file",
                     str(archive), ok=False)
         check(result.returncode != 0 and "SHA256 mismatch" in result.stderr,
               "fetch refuses a tampered archive")
 
-        # No checksum at all is also a refusal, not a warning.
         Path(str(archive) + ".sha256").unlink()
         result = sh(consumer, "scripts/fetch-gns.sh", "--from-file",
                     str(archive), ok=False)
         check(result.returncode != 0, "fetch has no unverified mode")
 
-        # An archive that escapes gns/ is refused even with a good sum.
         evil = base / "evil"
         (evil / "gns").mkdir(parents=True)
         (evil / "gns" / "VERSION").write_text("gns=v1.6.1\n")
@@ -92,7 +82,6 @@ def main() -> int:
         with tarfile.open(evil_archive, "w:gz") as tar:
             tar.add(evil / "gns", arcname="gns")
             tar.add(evil / "outside.txt", arcname="outside.txt")
-        import hashlib
         digest = hashlib.sha256(evil_archive.read_bytes()).hexdigest()
         Path(str(evil_archive) + ".sha256").write_text(
             f"{digest}  {evil_archive.name}\n")

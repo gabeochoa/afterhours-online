@@ -17,18 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            platform: macos-arm64
-          - os: ubuntu-24.04
-            platform: linux-x64
-          - os: windows-2022
-            platform: windows-x64
+        include: &platforms
+          - {os: macos-latest, platform: macos-arm64, triplet: arm64-osx}
+          - {os: ubuntu-24.04, platform: linux-x64, triplet: x64-linux}
+          - {os: windows-2022, platform: windows-x64, triplet: x64-windows-static}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+      - &checkout {uses: actions/checkout@v4}
+      - &msvc {if: "runner.os == 'Windows'", uses: ilammy/msvc-dev-cmd@v1}
       - name: Header-only core and local e2e
         run: python3 scripts/run-tests.py
         shell: bash
@@ -38,25 +34,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            platform: macos-arm64
-            triplet: arm64-osx
-          - os: ubuntu-24.04
-            platform: linux-x64
-            triplet: x64-linux
-          - os: windows-2022
-            platform: windows-x64
-            triplet: x64-windows-static
+        include: *platforms
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+      - *checkout
+      - *msvc
 
-      # vcpkg is the dependency source because it is the one that ships
-      # static protobuf/Abseil/OpenSSL on all three platforms. Homebrew
-      # and apt between them cannot: brew Abseil is dylibs only.
+      # vcpkg: the only source with static deps on all three platforms.
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
@@ -71,13 +55,9 @@ jobs:
           if [ ! -d vcpkg/.git ]; then
             git clone --depth 1 https://github.com/microsoft/vcpkg.git vcpkg
           fi
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            ./vcpkg/bootstrap-vcpkg.bat -disableMetrics
-            ./vcpkg/vcpkg.exe install protobuf openssl --triplet "${{ matrix.triplet }}"
-          else
-            ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
-            ./vcpkg/vcpkg install protobuf openssl --triplet "${{ matrix.triplet }}"
-          fi
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=bat; exe=vcpkg.exe; else ext=sh; exe=vcpkg; fi
+          ./vcpkg/bootstrap-vcpkg.$ext -disableMetrics
+          ./vcpkg/$exe install protobuf openssl --triplet "${{ matrix.triplet }}"
 
       - name: Build pinned GNS statically
         shell: bash
@@ -107,26 +87,18 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # The consumer path, proven without the build machine: a clean checkout,
-  # no vcpkg, no protobuf, only the artifact and its checksum.
+  # Clean checkout, no vcpkg/protobuf: artifact and checksum only.
   fresh-clone:
     name: fresh clone (${{ matrix.platform }})
     needs: gns
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            platform: macos-arm64
-          - os: ubuntu-24.04
-            platform: linux-x64
-          - os: windows-2022
-            platform: windows-x64
+        include: *platforms
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+      - *checkout
+      - *msvc
       - uses: actions/download-artifact@v4
         with:
           name: gns-${{ matrix.platform }}
@@ -134,7 +106,6 @@ jobs:
       - name: Fetch, verify, build, and run loopback
         shell: bash
         run: |
-          ls dist
           sh scripts/fetch-gns.sh --platform "${{ matrix.platform }}" \
             --from-file "dist/afterhours-gns-${{ matrix.platform }}.tar.gz"
           python3 scripts/run-tests.py --gns
@@ -159,9 +130,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls dist
           cat dist/*.tar.gz.sha256 > dist/SHA256SUMS
-          cat dist/SHA256SUMS
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Static GNS $GITHUB_REF_NAME" \

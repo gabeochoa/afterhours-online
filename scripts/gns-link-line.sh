@@ -1,14 +1,6 @@
 #!/bin/sh
-# Print the static link line for vendor/gns/, in an order a one-pass
-# linker accepts.
-#
-#   clang++ ... src/online/gns.cpp $(sh scripts/gns-link-line.sh)
-#
-# GNS first, then protobuf and its Abseil archives, then OpenSSL. Linux
-# gets --start-group around the dependency archives because Abseil's
-# archives reference each other in cycles no single ordering satisfies.
-# Paths are absolute; a checkout path containing spaces will not survive
-# word-splitting this output, and neither will most game makefiles.
+# Static link line for vendor/gns/ (Linux: --start-group for Abseil cycles).
+# Paths with spaces will not survive word-splitting.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -28,19 +20,12 @@ done
 
 case "$(uname -s 2>/dev/null || echo unknown)" in
   Linux)
-    # shellcheck disable=SC2086
     echo "$gns -Wl,--start-group$deps -Wl,--end-group -lpthread -ldl -lz"
     ;;
   Darwin)
-    # OpenSSL's static archives want Security/CoreFoundation; zlib is the
-    # system one and stays dynamic on purpose.
-    # shellcheck disable=SC2086
     echo "$gns$deps -lz -framework Security -framework CoreFoundation"
     ;;
   *)
-    # MSVC resolves archives in more than one pass, but the Windows socket
-    # and crypto system libraries still have to be named.
-    # shellcheck disable=SC2086
     echo "$gns$deps ws2_32.lib crypt32.lib bcrypt.lib advapi32.lib user32.lib"
     ;;
 esac

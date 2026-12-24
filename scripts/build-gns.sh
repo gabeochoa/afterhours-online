@@ -1,24 +1,8 @@
 #!/bin/sh
-# Build the pinned GameNetworkingSockets release as a static library and
-# install it (plus its BSD-3 headers) into ../vendor/gns/.
-#
-# Consumers should normally fetch a CI artifact instead:
-#
-#   sh scripts/fetch-gns.sh --tag gns-v1.6.1-1
-#
-# This script is what CI runs, and the local fallback when no artifact
-# exists for a platform. It has two dependency modes:
-#
-# - CI / static: set GNS_TOOLCHAIN_FILE to a vcpkg toolchain and
-#   GNS_TRIPLET to the triplet (arm64-osx, x64-linux, x64-windows-static).
-#   Protobuf, Abseil, and OpenSSL archives from that vcpkg tree are copied
-#   beside GNS, so the packaged vendor/gns/ is the whole link.
-# - Local macOS: no toolchain set. Homebrew cmake/protobuf/openssl@3 are
-#   used as before; that archive may still pull Homebrew dylibs at game
-#   link time, which is exactly why it is not the release path.
-#
-# Requirements (local macOS/Homebrew): cmake, protobuf, abseil, openssl@3
-#   brew install cmake protobuf abseil openssl@3
+# Build pinned GNS into vendor/gns/. Consumers fetch CI artifacts instead
+# (fetch-gns.sh). GNS_TOOLCHAIN_FILE + GNS_TRIPLET + GNS_DEPS_LIB = static
+# vcpkg release path; otherwise local macOS/Homebrew, dylib caveat included.
+# Local requirements: brew install cmake protobuf abseil openssl@3
 set -eu
 
 GNS_VERSION="v1.6.1" # interface SteamNetworkingSockets012 (LibV12)
@@ -39,11 +23,7 @@ if [ ! -d "$WORK/src/.git" ]; then
     https://github.com/ValveSoftware/GameNetworkingSockets.git "$WORK/src"
 fi
 
-# MSVC runtime is named too: vcpkg's static triplet is /MT and GNS
-# otherwise defaults to /MD, a mismatch only the final game link sees.
-# A toolchain changes every dependency path in the cache. CI starts fresh,
-# but a developer switching between Homebrew and vcpkg locally should not
-# get a configure error they have to decode.
+# /MT matches vcpkg static; FORCE clears a cache from another toolchain.
 if [ "${FORCE:-0}" = "1" ]; then
   rm -rf "$WORK/build"
 fi
@@ -62,9 +42,7 @@ if [ -n "${GNS_TOOLCHAIN_FILE:-}" ]; then
   if [ -n "${GNS_TRIPLET:-}" ]; then
     set -- "$@" -DVCPKG_TARGET_TRIPLET="$GNS_TRIPLET"
   fi
-  # The pinned GNS tree has its own vcpkg.json (with ICE on by default).
-  # Our deps are installed explicitly by CI; manifest mode would install a
-  # second, different set into the build tree.
+  # GNS's own vcpkg.json would install a second dependency set.
   set -- "$@" -DVCPKG_MANIFEST_MODE=OFF
 else
   OPENSSL_ROOT="${OPENSSL_ROOT_DIR:-$(brew --prefix openssl@3 2>/dev/null || echo /opt/homebrew/opt/openssl@3)}"
@@ -73,8 +51,6 @@ else
   [ -d "$PROTOBUF_ROOT" ] && set -- "$@" -DProtobuf_ROOT="$PROTOBUF_ROOT"
 fi
 
-# Visual Studio is multi-config and needs the architecture plus a config
-# at build time; Make/Ninja took Release above and ignore --config.
 case "$(uname -s 2>/dev/null || echo unknown)" in
   MINGW*|MSYS*|CYGWIN*) set -- "$@" -A x64 ;;
 esac
@@ -90,17 +66,14 @@ if [ -z "$LIB" ]; then
 fi
 
 mkdir -p "$OUT/lib" "$OUT/include"
-# Clear stale archives from a previous platform/mode: a packaged vendor/gns
-# holding two platforms' protobuf is worse than no package.
+# No stale archives from another platform.
 rm -f "$OUT"/lib/*.a "$OUT"/lib/*.lib
 cp "$LIB" "$OUT/lib/"
 rm -rf "$OUT/include/steam"
 cp -R "$WORK/src/include/steam" "$OUT/include/"
 cp "$WORK/src/LICENSE" "$OUT/" 2>/dev/null || true
 
-# Static dependencies, when a prefix is named. GNS_DEPS_LIB is the vcpkg
-# installed/<triplet>/lib directory in CI. protoc is a build tool, not a
-# game link dependency, and debug archives never ship.
+# protoc is a build tool, not a link dependency.
 if [ -n "${GNS_DEPS_LIB:-}" ]; then
   if [ ! -d "$GNS_DEPS_LIB" ]; then
     echo "build-gns: GNS_DEPS_LIB does not exist: $GNS_DEPS_LIB" >&2
@@ -120,7 +93,6 @@ if [ -n "${GNS_DEPS_LIB:-}" ]; then
     exit 1
   fi
   echo "Copied $copied static dependency archives"
-  # Third-party license texts travel with the archives that need them.
   if [ -d "$GNS_DEPS_LIB/../share" ]; then
     mkdir -p "$OUT/licenses"
     for license in "$GNS_DEPS_LIB"/../share/*/copyright; do

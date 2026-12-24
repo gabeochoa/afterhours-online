@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run the library tests, on any of the CI platforms.
-
-    python3 scripts/run-tests.py          # header-only core + local e2e
-    python3 scripts/run-tests.py --gns    # plus the real-UDP GNS smoke test
-
-This exists so CI, the fresh-clone job, and a developer all compile the
-same files with the same flags. It is not a build system for games: a
-game still adds src/online/gns.cpp and vendor/gns to its own build (see
-scripts/gns-link-line.sh).
-"""
-
-from __future__ import annotations
+"""Build and run tests: run-tests.py [--gns]."""
 
 import argparse
 import os
@@ -29,25 +18,11 @@ def run(command: list[str]) -> None:
 
 
 def gns_archives() -> list[str]:
-    lib = ROOT / "vendor" / "gns" / "lib"
-    archives = sorted(
-        p for p in lib.iterdir() if p.suffix in (".a", ".lib")
-    ) if lib.is_dir() else []
-    gns = [p for p in archives if "GameNetworkingSockets_s" in p.name]
-    deps = [p for p in archives if p not in gns]
-    if not gns:
-        raise SystemExit("run-tests: vendor/gns has no GNS archive; "
-                         "run scripts/fetch-gns.sh or scripts/build-gns.sh")
-    if sys.platform.startswith("linux"):
-        return [str(gns[0]), "-Wl,--start-group",
-                *[str(p) for p in deps], "-Wl,--end-group",
-                "-lpthread", "-ldl", "-lz"]
-    if sys.platform == "darwin":
-        return [str(gns[0]), *[str(p) for p in deps], "-lz",
-                "-framework", "Security", "-framework", "CoreFoundation"]
-    return [str(gns[0]), *[str(p) for p in deps],
-            "ws2_32.lib", "crypt32.lib", "bcrypt.lib", "advapi32.lib",
-            "user32.lib"]
+    result = subprocess.run(["sh", "scripts/gns-link-line.sh"], cwd=ROOT,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit(result.stderr.strip() or "gns-link-line failed")
+    return shlex.split(result.stdout)
 
 
 def compile_and_run(name: str, sources: list[str], out: Path,
@@ -67,9 +42,7 @@ def compile_and_run(name: str, sources: list[str], out: Path,
         cxx = os.environ.get("CXX", "clang++" if sys.platform == "darwin" else "c++")
         command = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Wpedantic",
                    "-Werror",
-                   # -O0: GCC 13 at -O1 reports maybe-uninitialized
-                   # inside libstdc++ variant move assignment, in code
-                   # this library does not own. Warnings stay errors.
+                   # -O0: GCC 13 -O1 false-positives in libstdc++ variant.
                    "-O0", *[f"-D{d}" for d in defines]]
         if gns:
             command.append(f"-I{ROOT / 'vendor' / 'gns' / 'include'}")
