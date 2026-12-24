@@ -140,10 +140,18 @@ sampling, stale/duplicate accounting, no extrapolation;
 `RateGate`/`gate_for_hz` wall-clock pacing), `codec.h` (typed-packet
 codec, OG-18), and `endpoint.h` (`parse_endpoint`/`format_endpoint`
 with the syntax-only contract stated in the header, `ConnectAttempt`,
-per-peer `RttTracker`, `EdgeLatch`; OG-20..OG-23). Still open from
-this item: an adaptive interpolation delay based on arrival jitter,
-and input acknowledgement beyond the edge latch. DNS resolution
+per-peer `RttTracker`, `EdgeLatch`; OG-20..OG-23). DNS resolution
 (item 4) remains unimplemented by design in this change.
+
+Update (2026-12-24, stacked on #2): the residue is built.
+`AdaptiveInterpolationDelay` in `snapshot.h` measures inter-arrival
+deviation accounting for tick gaps, rises fast and falls slowly, and
+clamps to a tick range; `input_ack.h` carries `InputHistory<T>`
+(sequenced unacked tail, redundant packet tail, bounded with named
+loss) and `InputReceiver` (apply-once in order, gaps/duplicates/stale
+counted, one ack). Prediction and reconciliation stay in the game.
+Proven by `tests/online_adaptive_ack_test.cpp`, including a jump in a
+dropped packet arriving exactly once in the next.
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
