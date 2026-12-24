@@ -18,16 +18,9 @@
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
 //
-// Thread safety (mig-M14): every method may be called from any thread,
-// including a server thread polling while the main thread runs a
-// client, which is the topology that asked. One backend-wide recursive
-// lock serialises endpoints, registries, and callbacks; see gns_impl.h
-// for why it is not one lock per endpoint. Two things it does not do:
-// keep a transport alive (destroying one another thread is using is
-// still the caller's bug), and order events between two threads
-// polling the same endpoint. An admission policy runs under the lock,
-// so keep it fast and do not wait in it for a thread that needs the
-// transport.
+// Every method may be called from any thread. Destruction and event
+// order between two threads polling one endpoint stay the caller's.
+// An admission policy runs under the lock: keep it fast.
 
 #include <cstddef>
 #include <memory>

@@ -179,28 +179,12 @@ Two consequences are easy to miss:
   flags on receipt expose only the reliable bit, so both unreliable
   flavors arrive labeled `Unreliable`.
 
-## Threads: one lock, on purpose
+## Threads: one lock
 
-Every public method, getter included, and the C status callback take
-one backend-wide recursive lock (`detail::gns_mutex`). A server thread
-may poll and echo while the main thread runs a client, which is the
-topology pharmasea asked for.
-
-Per-endpoint locks were the obvious alternative and the wrong one:
-`RunCallbacks()` can dispatch a callback for any endpoint from
-whichever thread called it, the registries, bound ports, and refcount
-are process-wide, and a callback moves a connection between a registry
-and an endpoint's maps in one breath. That needs a lock order across
-all of it plus reentrancy through a C callback, to buy parallelism a
-four-to-sixteen-peer game cannot spend. The calls under the lock are
-queue operations; the socket thread is Valve's.
-
-Recursive, because `poll()` holds it while callbacks run and because
-an admission policy may ask the transport a question. The policy is
-game code under the lock, so it should be fast and must not wait for a
-thread that needs the transport. Destroying a transport another
-thread is using, and ordering events between two threads polling one
-endpoint, remain the caller's problems and `gns.h` says so.
+Every public method and the C callback take one backend-wide recursive
+lock. Per-endpoint locks would need a lock order across `RunCallbacks()`
+dispatch, registries, bound ports, and refcount, for parallelism a small
+game cannot spend. An admission policy runs under it, so keep it fast.
 
 ## Closing, without double events
 

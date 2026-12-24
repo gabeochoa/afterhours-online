@@ -39,30 +39,15 @@
 
 namespace afterhours::online::detail {
 
-// One lock for the whole backend (mig-M14).
-//
-// Not one per endpoint, deliberately. RunCallbacks() can dispatch a
-// callback for any endpoint from whichever thread called it, the
-// registries and refcount are process-wide, and a callback has to move
-// a connection between a registry and an endpoint's maps in one
-// breath. Per-endpoint locks would need a lock order across all of
-// that, plus reentrancy through a C callback, to buy parallelism a
-// four-to-sixteen-peer game cannot spend: GNS calls here are queue
-// operations, and the socket thread is Valve's.
-//
-// Recursive because poll() holds it while RunCallbacks() calls back
-// into an endpoint, and because a game admission policy may ask the
-// transport a question on the same thread. Intentionally leaked, like
-// the registries: a transport destroyed from a static destructor still
-// needs it.
+// One recursive, leaked lock: RunCallbacks can dispatch any endpoint,
+// registries are process-wide, and poll/policy calls reenter.
 inline std::recursive_mutex &gns_mutex() {
   static auto *mutex = new std::recursive_mutex();
   return *mutex;
 }
 
 // Process-wide GNS state lives here, before the per-endpoint Impl below.
-// Everything in detail:: assumes gns_mutex() is held; the Impl methods
-// and the C callback are the doors that take it.
+// detail:: assumes gns_mutex() is held.
 // One process-wide GNS lifetime, refcounted across transports so a
 // loopback test can run a server and a client in the same process.
 inline int &gns_refcount() {
