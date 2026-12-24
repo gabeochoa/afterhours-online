@@ -6,15 +6,11 @@
 //
 // Endpoint contract, stated once (games: do not restate it differently):
 // parse_endpoint validates SYNTAX only. It accepts IPv4 literals,
-// bracketed IPv6 literals, and DNS-shaped names. This library does
-// NOT resolve DNS today: backends hand the host to their address
-// parser, which accepts IP literals, so a DNS name parses here and
-// then fails at connect() as a bad address. That mismatch is OG-06's
-// known state, made explicit at this one boundary instead of being
-// split between a game's text field and a backend's error string.
-// Hosts that need DNS must resolve before connect() until a resolver
-// lands in a backend.
-
+// bracketed IPv6 literals, and DNS-shaped names. Resolution is the
+// backend's, in resolve.h: the GNS backend resolves a name through the
+// operating system, in the address-family order the caller chose, and
+// connect() failing on a name comes with last_connect_error() saying
+// which name and why. A name is no longer a bad address.
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -32,6 +28,24 @@ struct Endpoint {
   std::string host; // IP literal or DNS-shaped name, brackets stripped
   std::uint16_t port = 0;
   bool ipv6_literal = false;
+};
+
+// Which addresses a name may become, and in what order. PreferIPv4 is
+// the default because direct-IP games live on LANs where the listen
+// socket, the port forward, and the address a person reads aloud are
+// all IPv4; a game with real IPv6 hosting says PreferIPv6. The Only
+// forms are for a caller who knows, and for tests.
+enum class AddressFamilyPolicy {
+  PreferIPv4,
+  PreferIPv6,
+  IPv4Only,
+  IPv6Only,
+};
+
+struct ResolvedAddress {
+  std::string address; // numeric, no brackets, no port
+  std::uint16_t port = 0;
+  bool ipv6 = false;
 };
 
 namespace detail {

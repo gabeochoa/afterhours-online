@@ -55,6 +55,14 @@ std::vector<PeerId> GnsTransport::peers() const {
   return out;
 }
 
+void GnsTransport::set_address_family_policy(AddressFamilyPolicy policy) {
+  impl_->address_policy = policy;
+}
+
+std::string GnsTransport::last_connect_error() const {
+  return impl_->connect_error;
+}
+
 bool gns_backend_linked() { return true; }
 
 } // namespace afterhours::online

@@ -20,9 +20,11 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "core.h"
+#include "endpoint.h"
 
 namespace afterhours::online {
 
@@ -52,6 +54,17 @@ public:
   // Connected peers (server: accepted clients; client: {kServerPeer}
   // once connected). Useful for session bookkeeping and tests.
   [[nodiscard]] std::vector<PeerId> peers() const;
+
+  // Names resolve through the OS in this order (resolve.h). Set it
+  // before connect(); the default prefers IPv4, where LAN hosting and
+  // port forwards live.
+  void set_address_family_policy(AddressFamilyPolicy policy);
+
+  // Why the last connect() returned false, in words a menu can show:
+  // which name did not resolve, or that GNS refused every address.
+  // Empty after a connect that started. An asynchronous failure after
+  // that is a Disconnected event with a reason, as before.
+  [[nodiscard]] std::string last_connect_error() const;
 
 private:
   struct Impl;
