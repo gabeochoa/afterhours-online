@@ -9,7 +9,8 @@
 // - encode_typed archives the type byte first, then the message.
 // - decode_typed validates the type byte, requires a clean archive
 //   read, and requires exact exhaustion (the v1 wire-evolution rule
-//   in OG-11: trailing bytes are a different, incompatible packet).
+//   in docs/wire-evolution.md: trailing bytes are a different,
+//   incompatible packet).
 // - peek_typed reads the type byte without decoding the message.
 //
 // Message types keep their own serialize(archive, msg) free function

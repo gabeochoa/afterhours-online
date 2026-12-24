@@ -64,6 +64,10 @@ self-contained preserves the same public header surface either way.
 See `docs/e2e-testing.md` for the full layered strategy, every runner
 option, the setup/failure-mode playbook, and suggested CI tiers.
 
+Wire compatibility — protocol versus schema versions, the trailing-field
+rule, golden bytes, and what a mismatch Bye says — is
+`docs/wire-evolution.md`.
+
 ## Known gaps
 
 `docs/gaps.md` is the maintained list of library-level gaps, release

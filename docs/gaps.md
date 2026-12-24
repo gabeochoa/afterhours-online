@@ -278,6 +278,13 @@ envelope and consumers that want primitive control. The spike's
 caveats stand: semantic range checks are the caller's, and any future
 archive site must use the wrapper, never a default-endian archive.
 
+Update (2026-12-24): the evolution policy this item kept implying is
+written down in `docs/wire-evolution.md` (OG-11): transport protocol
+versus game label versus content version, exact exhaustion and what a
+trailing field really costs, type bytes forever, golden bytes, and
+distinct mismatch Bye reasons. Distinct reasons in a game's own
+protocol remain that game's work.
+
 ### 11. The public headers do not read like an Afterhours plugin
 
 Status: design/style decision needed; do not fix by formatting alone.
