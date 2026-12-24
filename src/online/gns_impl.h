@@ -13,10 +13,7 @@
 // then on_status_changed, then close/disconnect last (ordering bugs
 // live in what gets unregistered before a native close).
 //
-// Acquisition is not here (OG-09): the backend translation unit
-// defines the two functions in networking_bootstrap.h, so this file
-// names no standalone init, accessor, or utils and a future steam.cpp
-// shares everything below.
+// Acquisition is the backend TU's (networking_bootstrap.h).
 //
 // Model follows Pharmasea's internal GNS server/client (listen socket +
 // poll group on the server, single connection on the client, status
@@ -24,12 +21,7 @@
 // on every send path, peer ids are allocated here on the server, and
 // connection events become transport Events instead of game callbacks.
 
-// Interface headers only. steamnetworkingsockets.h is the standalone
-// library's own header, and including it here would make this file
-// standalone-shaped no matter who bootstrapped it. The utils header
-// is for the address ParseString/ToString inlines, which resolve to
-// direct calls or through SteamNetworkingUtils() by the backend
-// TU's macros.
+// Interface headers only, not the standalone library header.
 #include <steam/isteamnetworkingsockets.h>
 #include <steam/isteamnetworkingutils.h>
 
@@ -84,6 +76,7 @@ inline void gns_release() {
     bootstrap_release();
   }
 }
+
 inline int gns_send_flags(Channel channel) {
   switch (channel) {
   case Channel::Reliable:

@@ -165,14 +165,9 @@ Split acquisition/lifetime from connection logic before adding
 and accessor selection. Add an SDK-gated or fake-interface compile
 check so the seam cannot silently hardcode the standalone path again.
 
-Resolution (2026-12-24, bootstrap only): `networking_bootstrap.h`
-declares the two functions a backend TU defines, the standalone
-init/accessor/utils live in `gns_bootstrap_standalone.h`, and
-`gns_impl.h` includes interface headers only and names no standalone
-symbol. `tests/gns_fake_bootstrap_test.cpp` stands a fake in the seam
-and links with no GNS archive at all, so hardcoding the standalone
-path again stops it linking. Steamworks, lobbies, and identity remain
-future scope; this was the refactor before them, not them.
+Resolution (draft, bootstrap only): `networking_bootstrap.h` is the
+seam; the fake-bootstrap test links with no GNS archive. Steamworks
+remains future scope.
 
 ### 9. Session admission is accept-first, game-reject-later
 

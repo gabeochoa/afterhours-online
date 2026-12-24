@@ -1,15 +1,5 @@
-// OG-09: a fake bootstrap stands where Steamworks will.
-//
-//   clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror \
-//     -Ivendor/gns/include tests/gns_fake_bootstrap_test.cpp \
-//     -o gns-fake-bootstrap-test
-//
-// Note what is not on that line: libGameNetworkingSockets_s.a, protobuf,
-// or OpenSSL. If the connection logic ever names the standalone init or
-// accessor again, this stops linking, which is the check. The fake
-// interface pointer is never dereferenced; acquisition and refcounting
-// are what is under test, not Valve's vtable.
-
+// clang++ -std=c++23 -Ivendor/gns/include tests/gns_fake_bootstrap_test.cpp
+// No GNS archive on that line: naming the standalone path stops the link.
 #include "../src/online/networking_bootstrap.h"
 
 #include <cstdio>
