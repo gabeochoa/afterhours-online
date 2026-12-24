@@ -39,6 +39,8 @@ if [ ! -d "$WORK/src/.git" ]; then
     https://github.com/ValveSoftware/GameNetworkingSockets.git "$WORK/src"
 fi
 
+# MSVC runtime is named too: vcpkg's static triplet is /MT and GNS
+# otherwise defaults to /MD, a mismatch only the final game link sees.
 # A toolchain changes every dependency path in the cache. CI starts fresh,
 # but a developer switching between Homebrew and vcpkg locally should not
 # get a configure error they have to decode.
@@ -52,7 +54,8 @@ set -- -S "$WORK/src" -B "$WORK/build" \
   -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF \
   -DENABLE_ICE=OFF \
   -DProtobuf_USE_STATIC_LIBS=ON \
-  -DOPENSSL_USE_STATIC_LIBS=TRUE
+  -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 
 if [ -n "${GNS_TOOLCHAIN_FILE:-}" ]; then
   set -- "$@" -DCMAKE_TOOLCHAIN_FILE="$GNS_TOOLCHAIN_FILE"
