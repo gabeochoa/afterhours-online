@@ -31,8 +31,9 @@ never compile or link it.
 - `tests/online_gns_test.cpp` — server+client loopback over real UDP:
   connect, reliable/unreliable delivery, peer ids, channel mapping, drop.
 
-Server allocates peer ids (`kServerPeer`, then `kFirstRemotePeer` up, cap 4 by default and
-`GnsTransport(max_peers)` when a game knows better); a client's local id stays invalid until the game handshake calls
+Server allocates peer ids (`kServerPeer`, then `kFirstRemotePeer` up, cap
+4 or `GnsTransport(max_peers)`); a client's local id stays invalid until
+the game handshake calls
 `set_local_peer_id`. Channels map 1:1 to GNS send flags. For how the
 backend works inside (callback routing, poll order, close paths), see
 `docs/gns-internals.md`. Known dev-machine
