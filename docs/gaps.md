@@ -126,6 +126,24 @@ bookkeeping, not a universal snapshot type.
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
+Resolution (2026-12-24, pending the first release tag): CI builds the
+pinned GNS `v1.6.1` statically on macOS arm64, Linux x64, and Windows
+x64 from a vcpkg tree, so protobuf, Abseil, and OpenSSL archives travel
+beside GNS instead of being dylibs on the build machine.
+`scripts/package-gns.sh` makes a per-platform tarball plus its SHA256,
+`scripts/fetch-gns.sh` verifies before it extracts (and refuses paths
+outside `gns/`), `scripts/check-dynamic-deps.sh` fails a binary that
+still loads the network dependency chain dynamically, and a fresh-clone
+CI job with no vcpkg or protobuf proves the consumer path by running
+real-UDP loopback from the artifact alone. The repository has a
+top-level MIT `LICENSE`, and `docs/distribution.md` carries the
+compatibility table and the GNS update procedure.
+
+What is still true: no `gns-v*` tag has been pushed, so there is no
+published release to fetch yet, only CI workflow artifacts and the
+local build. macOS x64, Linux arm64, and Windows arm64 are not built;
+fetch says so rather than guessing. The original evidence follows.
+
 `scripts/build-gns.sh` is the only acquisition path. It clones GNS
 `v1.6.1`, assumes CMake and Homebrew protobuf/Abseil/OpenSSL paths,
 and builds on the developer machine. There is no CI workflow, release
