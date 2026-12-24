@@ -133,17 +133,10 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update (gap/online-session-layer, draft): the timing/buffer half
-landed as headers, unit-tested in `tests/online_core_test.cpp`:
-`snapshot.h` (`SnapshotBuffer<T>` with bounded capacity, fixed-delay
-sampling, stale/duplicate accounting, no extrapolation;
-`RateGate`/`gate_for_hz` wall-clock pacing), `codec.h` (typed-packet
-codec, OG-18), and `endpoint.h` (`parse_endpoint`/`format_endpoint`
-with the syntax-only contract stated in the header, `ConnectAttempt`,
-per-peer `RttTracker`, `EdgeLatch`; OG-20..OG-23). Still open from
-this item: an adaptive interpolation delay based on arrival jitter,
-and input acknowledgement beyond the edge latch. DNS resolution
-(item 4) remains unimplemented by design in this change.
+Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+`codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
+timing/buffer half. Still open: adaptive interpolation delay, input
+acknowledgement beyond the edge latch, and DNS resolution (item 4).
 
 ### 7. Distribution is still a local macOS/Homebrew build
 

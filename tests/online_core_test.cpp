@@ -201,8 +201,6 @@ static void test_testing_fault_transport() {
          "corrupted sequence packet is rejected");
 }
 
-// ---- gap/online-session-layer: snapshot, codec, endpoint, session ----
-
 namespace session_layer_test {
 struct Snap {
   float x = 0.f;
@@ -232,7 +230,6 @@ static void test_snapshot_buffer_and_rate_gate() {
   expect(buffer.duplicates() == 1 && buffer.stale_dropped() == 1 &&
              buffer.accepted() == 2,
          "snapshot push accounting");
-  // delay 1 behind newest(12) -> target 11, halfway 10..12
   auto mid = buffer.sample_delayed(1, lerp_snap);
   expect(mid && mid->x == 10.f && mid->y == 42.f,
          "interpolation lerps x, takes rest from newer");
@@ -241,6 +238,7 @@ static void test_snapshot_buffer_and_rate_gate() {
          "fill to capacity");
   expect(buffer.size() == 4 && buffer.newest_tick() == 15,
          "capacity bounds buffer, oldest pruned");
+  expect(buffer.sample(13, lerp_snap)->x == 30.f, "sample prunes to bracket");
   auto past = buffer.sample(999, lerp_snap);
   expect(past && past->x == 50.f, "no extrapolation past newest");
   buffer.clear_keeping_newest();
@@ -248,7 +246,7 @@ static void test_snapshot_buffer_and_rate_gate() {
          "clear_keeping_newest restarts around freshest");
 
   using namespace std::chrono_literals;
-  RateGate gate = gate_for_hz(20.0); // 50ms
+  RateGate gate = gate_for_hz(20.0);
   const auto t0 = RateGate::Clock::time_point{} + 1s;
   expect(gate.try_take(t0), "rate gate first send allowed");
   expect(!gate.try_take(t0 + 49ms), "rate gate blocks inside period");
