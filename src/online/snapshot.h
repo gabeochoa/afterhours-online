@@ -1,27 +1,5 @@
 #pragma once
 
-// Snapshot interpolation buffer and wall-clock send pacing (OG-05 /
-// gaps item 6, Pumpkin Q, Pharmasea G-P2).
-//
-// Both snapshot games hand-rolled the same two pieces: a bounded deque
-// of authoritative snapshots sampled a fixed delay behind the newest,
-// and steady_clock pacing for input/snapshot/probe sends (wall clock,
-// not game dt: a fixed-dt or headless loop can spin far faster than
-// real time and would otherwise flood the connection). These headers
-// own only the timing and buffer bookkeeping. Snapshot schemas, which
-// fields lerp, prediction, reconciliation thresholds, and authority
-// stay in the game.
-//
-// Sampling policy, spelled out because games must not rediscover it:
-// - No extrapolation. A target past the newest snapshot returns the
-//   newest; a target before the oldest returns the oldest.
-// - Pruning happens on sample: entries older than the bracketing pair
-//   for the sampled target are dropped, so the buffer stays small
-//   without a separate housekeeping call.
-// - Stale (tick older than the newest) and duplicate (tick equal to
-//   the newest) pushes are rejected and counted, not silently stored.
-
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -31,8 +9,7 @@
 
 namespace afterhours::online {
 
-// Paces a recurring send at a fixed wall-clock period. The clock is
-// injectable: pass explicit time points in tests, omit them in games.
+// Wall clock, not game dt: a fixed-dt loop can outrun real time.
 class RateGate {
 public:
   using Clock = std::chrono::steady_clock;
@@ -40,54 +17,29 @@ public:
 
   explicit RateGate(std::chrono::nanoseconds period) : interval(period) {}
 
-  // True (and records the send) at most once per period. The first
-  // call after construction or reset() always succeeds, matching the
-  // games' zero-initialized last-send timestamps.
   [[nodiscard]] bool try_take(TimePoint now) {
-    if (has_last && now - last < interval)
+    if (last && now - *last < interval)
       return false;
     last = now;
-    has_last = true;
     return true;
   }
   [[nodiscard]] bool try_take() { return try_take(Clock::now()); }
-
-  // Forget the last send; the next try_take succeeds immediately.
-  void reset() { has_last = false; }
-
-  void set_period(std::chrono::nanoseconds period) { interval = period; }
-  [[nodiscard]] std::chrono::nanoseconds period() const { return interval; }
-
-  // Time until the next allowed send (zero when one is due now).
-  [[nodiscard]] std::chrono::nanoseconds remaining(TimePoint now) const {
-    if (!has_last)
-      return std::chrono::nanoseconds{0};
-    const auto elapsed = now - last;
-    return elapsed >= interval ? std::chrono::nanoseconds{0}
-                              : interval - elapsed;
-  }
+  void reset() { last.reset(); }
 
 private:
   std::chrono::nanoseconds interval;
-  TimePoint last{};
-  bool has_last = false;
+  std::optional<TimePoint> last;
 };
 
-// Convenience constructors for the rates games actually spell.
 [[nodiscard]] inline RateGate gate_for_hz(double hz) {
-  const auto period = hz > 0.0
-                          ? std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                std::chrono::duration<double>(1.0 / hz))
-                          : std::chrono::nanoseconds{0};
-  return RateGate{period};
+  using namespace std::chrono;
+  return RateGate{hz > 0
+                      ? duration_cast<nanoseconds>(duration<double>(1.0 / hz))
+                      : nanoseconds{0}};
 }
 
-// Bounded buffer of authoritative snapshots, keyed by tick.
-//
-// T is the game's snapshot value type. Interpolation is the game's:
-// pass a callable `T(const T& a, const T& b, float t)` that lerps the
-// fields the game interpolates and takes the rest from `b` (the newer
-// snapshot), exactly as Pumpkin Beachball's sampler does today.
+// No extrapolation; sampling prunes entries before the bracketing pair.
+// Lerp(a, b, t) should take non-lerped fields from b, the newer value.
 template <typename T> class SnapshotBuffer {
 public:
   struct Entry {
@@ -97,18 +49,10 @@ public:
 
   explicit SnapshotBuffer(std::size_t capacity = 32) : capacity(capacity) {}
 
-  // Store a snapshot. Returns false (and counts the reason) for a
-  // stale or duplicate tick; the buffer is left unchanged.
   bool push(std::uint64_t tick, T value) {
-    if (!entries.empty()) {
-      if (tick < entries.back().tick) {
-        ++stale;
-        return false;
-      }
-      if (tick == entries.back().tick) {
-        ++duplicate_count;
-        return false;
-      }
+    if (!entries.empty() && tick <= entries.back().tick) {
+      ++(tick == entries.back().tick ? duplicate_count : stale);
+      return false;
     }
     entries.push_back(Entry{tick, std::move(value)});
     ++accepted_count;
@@ -117,8 +61,6 @@ public:
     return true;
   }
 
-  // Sample at an absolute tick, interpolating between the bracketing
-  // snapshots. Entries before the bracketing pair are pruned.
   template <typename Lerp>
   [[nodiscard]] std::optional<T> sample(std::uint64_t target, Lerp &&lerp) {
     if (entries.empty())
@@ -129,21 +71,13 @@ public:
       return entries.front().value;
     if (target >= entries.back().tick)
       return entries.back().value;
-    // Find the bracketing pair (buffer is tick-ordered and small).
-    std::size_t i = 0;
-    while (i + 1 < entries.size() && entries[i + 1].tick < target)
-      ++i;
-    const Entry &a = entries[i];
-    const Entry &b = entries[i + 1];
-    const float span =
-        static_cast<float>(std::max<std::uint64_t>(b.tick - a.tick, 1));
-    const float t =
-        std::clamp(static_cast<float>(target - a.tick) / span, 0.f, 1.f);
-    return lerp(a.value, b.value, t);
+    const Entry &a = entries[0]; // pruning left the bracketing pair first
+    const Entry &b = entries[1];
+    return lerp(a.value, b.value,
+                static_cast<float>(target - a.tick) /
+                    static_cast<float>(b.tick - a.tick));
   }
 
-  // Sample `delay_ticks` behind the newest snapshot: the fixed-delay
-  // interpolation both games use (Pumpkin: six ticks at 20 Hz).
   template <typename Lerp>
   [[nodiscard]] std::optional<T> sample_delayed(std::uint64_t delay_ticks,
                                                 Lerp &&lerp) {
@@ -157,15 +91,9 @@ public:
 
   void clear() { entries.clear(); }
 
-  // Restart interpolation around the freshest snapshot (Pumpkin's
-  // serve reset: stale bracketing would smear entities across a
-  // teleport). No-op when empty.
   void clear_keeping_newest() {
-    if (entries.empty())
-      return;
-    Entry newest = std::move(entries.back());
-    entries.clear();
-    entries.push_back(std::move(newest));
+    if (!entries.empty())
+      entries.erase(entries.begin(), entries.end() - 1);
   }
 
   [[nodiscard]] bool empty() const { return entries.empty(); }
@@ -173,15 +101,10 @@ public:
   [[nodiscard]] const T *newest() const {
     return entries.empty() ? nullptr : &entries.back().value;
   }
-  [[nodiscard]] const T *oldest() const {
-    return entries.empty() ? nullptr : &entries.front().value;
-  }
   [[nodiscard]] std::uint64_t newest_tick() const {
     return entries.empty() ? 0 : entries.back().tick;
   }
 
-  // Push accounting, for HUDs/logs and for spotting a sender that
-  // stopped stamping monotonic ticks.
   [[nodiscard]] std::uint64_t accepted() const { return accepted_count; }
   [[nodiscard]] std::uint64_t duplicates() const { return duplicate_count; }
   [[nodiscard]] std::uint64_t stale_dropped() const { return stale; }
