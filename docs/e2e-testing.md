@@ -236,6 +236,12 @@ through it and checks both halves -- every reliable message arrived,
 and datagrams were really dropped -- because either alone is a test of
 nothing. `tests/test_udp_fault_proxy.py` proves the proxy's faults are
 the ones asked for, against a plain UDP echo server.
+`tests/run_blocked_udp_e2e.py` is the far end of the same proxy: total
+loss both ways, up only, down only, and a wall that arrives
+mid-connection (`--block-after-seconds`), four clients concurrently
+because GNS's timeouts are ten seconds and serialising them proves
+nothing extra. Every client must end `Unreachable`, and the proxy
+stats must show each shape was the shape asked for.
 
 `tests/online_soak_test.cpp` is the other axis: one server, sequential
 matches, clients joining and leaving while peer ids and registries
@@ -253,6 +259,7 @@ evidence, and this file should keep saying so.
 | Windowed game | `online_e2e.py --windowed --scenario dedicated_windowed,listen_windowed` | Display-equipped runner or manual pre-release check; validates real rendering plus networking |
 | Full matrix | `online_e2e.py --all` | Nightly or pre-release; several minutes of real time |
 | Wire faults | `run_udp_proxy_e2e.py --binary <gns-proxy-test>` | Every change with a GNS build; loss below retransmission |
+| Blocked UDP | `run_blocked_udp_e2e.py --binary <gns-blocked-test>` | Every change with a GNS build; about twenty seconds, because GNS timeouts are real |
 | Soak | `online-soak-test --backend gns --seconds 3600` plus `online-e2e-gns-test --repeat 5 --fault-profile chaos` | Nightly; watch for new `FAIL`s and shrinking `XFAIL`s |
 
 If the GNS static library is absent, the fast tier still validates the full

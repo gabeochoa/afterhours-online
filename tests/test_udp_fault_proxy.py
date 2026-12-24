@@ -142,6 +142,16 @@ def main() -> int:
               len(echo.seen[0]) == 10,
               "corruption flips a bit, it does not resize the datagram")
         finish(process, stats)
+
+        process, port, stats = run_proxy(echo, "--block-after-seconds", "0.4")
+        check(exchange(port, [b"early"], wait=0.25) == [b"early"],
+              "clean before the wall")
+        time.sleep(0.3)
+        check(exchange(port, [b"late"], wait=0.3) == [],
+              "and a firewall after it")
+        result = finish(process, stats)
+        check(result["up"]["forwarded"] >= 1 and result["up"]["dropped"] >= 1,
+              "both halves are in the stats")
     finally:
         echo.close()
     print(f"udp_fault_proxy tests passed ({CHECKS} checks)")
