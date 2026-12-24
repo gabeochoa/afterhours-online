@@ -80,6 +80,8 @@ public:
   void set_admission_policy(AdmissionPolicy policy) override;
   [[nodiscard]] std::size_t parked_admissions() const override;
   void retry_parked_admissions() override;
+  [[nodiscard]] std::any peer_user_data(PeerId peer) const override;
+  bool set_peer_user_data(PeerId peer, std::any data) override;
 
 private:
   struct Impl;

@@ -28,6 +28,7 @@ struct LocalHub {
   struct Parked {
     PeerId peer = kInvalidPeer;
     std::shared_ptr<Inbox> inbox;
+    std::any user_data;
   };
 
   mutable std::mutex mutex;
@@ -37,6 +38,7 @@ struct LocalHub {
   std::vector<Parked> parked;
   AdmissionPolicy admission_policy;
   std::size_t max_peers = 0; // the listening endpoint's; 0 is uncapped
+  std::map<PeerId, std::any> user_data; // the server's, by connected peer
   std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
   bool has_server = false;
@@ -114,15 +116,19 @@ public:
       assigned = hub_->next_peer_id++;
       inbox = std::make_shared<LocalHub::Inbox>();
       if (decision.kind == AdmissionDecision::Kind::Park)
-        hub_->parked.push_back(LocalHub::Parked{assigned, inbox});
-      else
+        hub_->parked.push_back(
+            LocalHub::Parked{assigned, inbox, decision.user_data});
+      else {
         hub_->inboxes[assigned] = inbox;
+        if (decision.user_data.has_value())
+          hub_->user_data[assigned] = decision.user_data;
+      }
     }
     local_id_ = assigned;
     server_ = false;
     open_ = true;
     if (decision.kind == AdmissionDecision::Kind::Accept) {
-      push_to(kServerPeer, Connected{assigned});
+      push_to(kServerPeer, Connected{assigned, decision.user_data});
       push_to(assigned, Connected{kServerPeer});
     }
     return true;
@@ -185,14 +191,19 @@ public:
               hub_->max_peers != 0 &&
               hub_->inboxes.size() - 1 >= hub_->max_peers)
             decision = AdmissionDecision::reject("server full");
-          if (decision.kind == AdmissionDecision::Kind::Accept)
+          if (decision.kind == AdmissionDecision::Kind::Accept) {
             hub_->inboxes[candidate.peer] = candidate.inbox;
+            if (!decision.user_data.has_value())
+              decision.user_data = candidate.user_data;
+            if (decision.user_data.has_value())
+              hub_->user_data[candidate.peer] = decision.user_data;
+          }
         }
       }
       if (!still_parked)
         continue; // they gave up while the policy was thinking
       if (decision.kind == AdmissionDecision::Kind::Accept) {
-        push_to(kServerPeer, Connected{candidate.peer});
+        push_to(kServerPeer, Connected{candidate.peer, decision.user_data});
         push_to(candidate.peer, Connected{kServerPeer});
       } else {
         std::lock_guard lock(candidate.inbox->mutex);
@@ -201,6 +212,27 @@ public:
             Disconnected{kServerPeer, DisconnectReason::Rejected});
       }
     }
+  }
+
+  [[nodiscard]] std::any peer_user_data(PeerId peer) const override {
+    if (!hub_ || !server_)
+      return {};
+    std::lock_guard lock(hub_->mutex);
+    const auto it = hub_->user_data.find(peer);
+    return it == hub_->user_data.end() ? std::any{} : it->second;
+  }
+
+  bool set_peer_user_data(PeerId peer, std::any data) override {
+    if (!hub_ || !server_ || !open_)
+      return false;
+    std::lock_guard lock(hub_->mutex);
+    if (!hub_->inboxes.contains(peer) || peer == kServerPeer)
+      return false;
+    if (data.has_value())
+      hub_->user_data[peer] = std::move(data);
+    else
+      hub_->user_data.erase(peer);
+    return true;
   }
 
   void close() override {
@@ -214,6 +246,7 @@ public:
     {
       std::lock_guard lock(hub_->mutex);
       hub_->inboxes.erase(closing);
+      hub_->user_data.erase(closing);
       const auto it = std::find_if(
           hub_->parked.begin(), hub_->parked.end(),
           [&](const LocalHub::Parked &parked) { return parked.peer == closing; });
@@ -225,6 +258,7 @@ public:
         hub_->has_server = false;
         hub_->admission_policy = {};
         hub_->max_peers = 0;
+        hub_->user_data.clear();
         orphaned = std::move(hub_->parked);
         hub_->parked.clear();
       }
@@ -259,6 +293,7 @@ public:
         return false;
       dropped = it->second;
       hub_->inboxes.erase(it);
+      hub_->user_data.erase(peer);
     }
     // Mirror a socket close: this endpoint and the dropped peer both
     // observe the disconnect. The dropped peer keeps its inbox object,

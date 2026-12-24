@@ -4,6 +4,7 @@
 // games. This file intentionally has no ECS, socket, Steam, or GNS
 // dependency: a game can include it without changing how it links.
 
+#include <any>
 #include <cstddef>
 #include <functional>
 #include <cstdint>
@@ -31,6 +32,15 @@ enum class Channel : std::uint8_t {
 
 struct Connected {
   PeerId peer;
+  // Whatever the admission policy attached to this connection, on the
+  // server end only. Admission is the one moment a game knows something
+  // about a connection before it has a PeerId -- which address, which
+  // slot it was saving, why it was let in -- and without a way to carry
+  // that across, the Connected event arrives anonymous and the game
+  // re-derives it or keys a side table by address. Empty when no policy
+  // attached anything, and always empty on a client: the server's notes
+  // are not the client's.
+  std::any user_data{};
 };
 
 // Why a connection ended, in portable terms. Backends map their native
@@ -99,13 +109,20 @@ struct AdmissionDecision {
   // for the server; the client is told nothing yet, because nothing
   // has been decided.
   std::string reason;
+  // Carried to the server's Connected event and kept queryable by
+  // PeerId while the peer is connected. A parked connection keeps its
+  // data; an accept on retry that attaches its own replaces it.
+  std::any user_data;
 
-  static AdmissionDecision accept() { return {}; }
-  static AdmissionDecision reject(std::string reason) {
-    return {Kind::Reject, std::move(reason)};
+  static AdmissionDecision accept(std::any user_data = {}) {
+    return {Kind::Accept, {}, std::move(user_data)};
   }
-  static AdmissionDecision park(std::string reason = {}) {
-    return {Kind::Park, std::move(reason)};
+  static AdmissionDecision reject(std::string reason) {
+    return {Kind::Reject, std::move(reason), {}};
+  }
+  static AdmissionDecision park(std::string reason = {},
+                                std::any user_data = {}) {
+    return {Kind::Park, std::move(reason), std::move(user_data)};
   }
 };
 
@@ -176,6 +193,16 @@ public:
   }
   [[nodiscard]] virtual std::size_t parked_admissions() const { return 0; }
   virtual void retry_parked_admissions() {}
+
+  // Per-connection user data on a server endpoint: what admission
+  // attached, or what the game attached later with
+  // set_peer_user_data(). A copy, because a socket backend's map lives
+  // under a lock other threads hold; put a shared_ptr in it when the
+  // game wants shared mutable state. Erased when the peer disconnects,
+  // which is why Connected carries it too -- a game that needs it at
+  // disconnect time already has its own copy.
+  [[nodiscard]] virtual std::any peer_user_data(PeerId) const { return {}; }
+  virtual bool set_peer_user_data(PeerId, std::any) { return false; }
 
   // Connection health for one peer, when the backend can measure it.
   // Backends without a native source return std::nullopt (the default).

@@ -243,7 +243,12 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   // in the connection registry, so a parked peer who gives up routes
   // back here and is forgotten, but they have no PeerId and no poll
   // group: nothing can send to them and nothing they send is read.
-  std::map<HSteamNetConnection, AdmissionRequest> parked;
+  struct Parked {
+    AdmissionRequest request;
+    std::any user_data;
+  };
+  std::map<HSteamNetConnection, Parked> parked;
+  std::map<PeerId, std::any> user_data; // by connected peer, server only
 
   SteamNetworkingConfigValue_t callback_opt() {
     SteamNetworkingConfigValue_t opt;
@@ -330,10 +335,10 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
         iface->CloseConnection(conn, 0, "transport closed", false);
         (void)peer;
       }
-      for (auto &[conn, request] : parked) {
+      for (auto &[conn, waiting] : parked) {
         detail::gns_conn_registry().erase(conn);
         iface->CloseConnection(conn, 0, "transport closed", false);
-        (void)request;
+        (void)waiting;
       }
       if (client_conn != k_HSteamNetConnection_Invalid) {
         detail::gns_conn_registry().erase(client_conn);
@@ -353,6 +358,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     conn_to_peer.clear();
     peer_to_conn.clear();
     parked.clear();
+    user_data.clear();
     pending.clear();
     local_id = kInvalidPeer;
     server = false;
@@ -385,6 +391,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     const HSteamNetConnection conn = it->second;
     peer_to_conn.erase(it);
     conn_to_peer.erase(conn);
+    user_data.erase(peer);
     detail::gns_conn_registry().erase(conn);
     iface->CloseConnection(conn, 0, "disconnected by server", true);
     pending.emplace_back(Disconnected{peer, DisconnectReason::LocalClose});
@@ -523,7 +530,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     }
   }
 
-  bool accept_connection(HSteamNetConnection conn) {
+  bool accept_connection(HSteamNetConnection conn, std::any data = {}) {
     if (iface->AcceptConnection(conn) != k_EResultOK ||
         !iface->SetConnectionPollGroup(conn, poll_group)) {
       detail::gns_conn_registry().erase(conn);
@@ -533,7 +540,28 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     const PeerId peer = next_peer++;
     conn_to_peer[conn] = peer;
     peer_to_conn[peer] = conn;
+    if (data.has_value())
+      user_data[peer] = std::move(data);
     detail::gns_conn_registry()[conn] = this;
+    return true;
+  }
+
+  std::any peer_user_data(PeerId peer) const {
+    std::lock_guard lock(detail::gns_mutex());
+    if (!server)
+      return {};
+    const auto it = user_data.find(peer);
+    return it == user_data.end() ? std::any{} : it->second;
+  }
+
+  bool set_peer_user_data(PeerId peer, std::any data) {
+    std::lock_guard lock(detail::gns_mutex());
+    if (!server || !open || !peer_to_conn.contains(peer))
+      return false;
+    if (data.has_value())
+      user_data[peer] = std::move(data);
+    else
+      user_data.erase(peer);
     return true;
   }
 
@@ -554,17 +582,18 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     if (!open || !server || iface == nullptr)
       return;
     std::vector<HSteamNetConnection> waiting;
-    for (const auto &[conn, request] : parked) {
+    for (const auto &[conn, held] : parked) {
       waiting.push_back(conn);
-      (void)request;
+      (void)held;
     }
     for (const HSteamNetConnection conn : waiting) {
       const auto it = parked.find(conn);
       if (it == parked.end())
         continue;
-      AdmissionRequest request = it->second;
+      AdmissionRequest request = it->second.request;
+      std::any held_data = it->second.user_data;
       request.connected_peers = conn_to_peer.size();
-      const AdmissionDecision decision =
+      AdmissionDecision decision =
           detail::evaluate_admission(admission_policy, request);
       if (decision.kind == AdmissionDecision::Kind::Park)
         continue;
@@ -576,7 +605,9 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
         // somebody is.
         refuse_connection(conn, detail::kEndReasonCapacity, "server full");
       } else {
-        (void)accept_connection(conn);
+        if (!decision.user_data.has_value())
+          decision.user_data = held_data;
+        (void)accept_connection(conn, decision.user_data);
       }
     }
   }
@@ -610,18 +641,21 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
         refuse_connection(info->m_hConn, detail::kEndReasonAdmission,
                           decision.reason);
       } else if (decision.kind == AdmissionDecision::Kind::Park) {
-        parked[info->m_hConn] = std::move(request);
+        parked[info->m_hConn] = Parked{std::move(request), decision.user_data};
         detail::gns_conn_registry()[info->m_hConn] = this;
       } else {
-        (void)accept_connection(info->m_hConn);
+        (void)accept_connection(info->m_hConn, decision.user_data);
       }
       break;
     }
     case k_ESteamNetworkingConnectionState_Connected: {
       if (server) {
         if (auto it = conn_to_peer.find(info->m_hConn);
-            it != conn_to_peer.end())
-          pending.emplace_back(Connected{it->second});
+            it != conn_to_peer.end()) {
+          const auto data = user_data.find(it->second);
+          pending.emplace_back(Connected{
+              it->second, data == user_data.end() ? std::any{} : data->second});
+        }
       } else {
         client_connected = true;
         pending.emplace_back(Connected{kServerPeer});
@@ -643,6 +677,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
             it != conn_to_peer.end()) {
           pending.emplace_back(Disconnected{it->second, reason});
           peer_to_conn.erase(it->second);
+          user_data.erase(it->second);
           conn_to_peer.erase(it);
         }
       } else if (info->m_hConn == client_conn) {

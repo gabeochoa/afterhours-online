@@ -199,6 +199,11 @@ asks again, explicitly. LocalTransport has the same shape, and the
 matrix runs `admission_reject` and `admission_park` on both backends.
 Identity, passwords, and version remain the handshake's, after
 admission, because the game has not spoken yet at this door.
+Connection user data followed in the same stack: a decision may
+carry a `std::any`, parked connections keep theirs, the server's
+`Connected` event delivers it, and `peer_user_data()` /
+`set_peer_user_data()` cover the peer's connected life. It is erased
+on disconnect, which is why the event carries a copy.
 
 ### 10. Serialization strategy is not settled: hand codec or zpp::bits
 
