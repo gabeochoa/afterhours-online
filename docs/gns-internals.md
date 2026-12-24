@@ -102,19 +102,9 @@ late callback cannot find a dying `Impl`.
 
 ## Threading
 
-One recursive, intentionally leaked mutex serializes the backend:
-lifetime/refcount, both registries, callback dispatch, and every endpoint
-method including the const queries. That breadth is deliberate. GNS has one
-status callback and `RunCallbacks()` dispatches every endpoint in the
-process, so a server thread polling can queue events into a client the main
-thread is sending from; per-endpoint locks would still need a global
-ordering around dispatch. The network runs on GNS's service thread, so the
-lock covers API translation, not I/O. It is recursive because
-`poll() -> RunCallbacks() -> callback -> Impl` and `broadcast() -> send()`
-re-enter on one thread. Destroying a transport while another thread calls
-a method on that same transport remains the caller's lifetime bug;
-destroying one while another endpoint polls is safe, because close
-unregisters under the lock first.
+One recursive, leaked mutex serializes the backend: GNS dispatch is
+process-wide, so per-endpoint locks would still need global ordering.
+Destroying a transport during a call on it remains the caller's bug.
 
 ## Server flow
 

@@ -42,16 +42,9 @@ namespace afterhours::online::detail {
 // Process-wide GNS state lives here, before the per-endpoint Impl below.
 // One process-wide GNS lifetime, refcounted across transports so a
 // loopback test can run a server and a client in the same process.
-// One recursive mutex for the whole backend, and that is the design rather
-// than a placeholder for finer locks. GNS has one status callback and
-// RunCallbacks() dispatches every endpoint in the process, so a server
-// thread polling can queue events into a client the main thread is sending
-// from; per-endpoint locks would still need a global ordering around the
-// registries and callback dispatch to be safe. The network itself runs on
-// GNS's service thread -- this lock only serializes API translation.
-// Recursive because poll() -> RunCallbacks() -> callback -> Impl, and
-// broadcast() -> send(), are the same thread re-entering. Leaked like the
-// registries: a transport may close during static destruction.
+// One recursive, leaked lock: RunCallbacks dispatches every endpoint,
+// registries are process-wide, and poll/broadcast reenter. detail::
+// and on_status_changed assume it is held.
 inline std::recursive_mutex &gns_mutex() {
   static auto *mutex = new std::recursive_mutex();
   return *mutex;
@@ -67,7 +60,6 @@ inline ISteamNetworkingSockets *&gns_iface() {
 }
 
 inline bool gns_acquire() {
-  std::lock_guard lock(gns_mutex());
   if (gns_refcount()++ > 0)
     return gns_iface() != nullptr;
   SteamDatagramErrMsg err;
@@ -92,7 +84,6 @@ inline bool gns_acquire() {
 }
 
 inline void gns_release() {
-  std::lock_guard lock(gns_mutex());
   if (--gns_refcount() <= 0) {
     gns_refcount() = 0;
     gns_iface() = nullptr;
@@ -452,7 +443,6 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     return out;
   }
 
-  // Caller holds the backend mutex (poll).
   void drain_messages() {
     std::array<SteamNetworkingMessage_t *, 16> msgs{};
     for (int batch = 0; batch < 8; ++batch) {
@@ -499,7 +489,6 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   // is also the only place a server allocates a new PeerId.
   void
   on_status_changed(SteamNetConnectionStatusChangedCallback_t *info) override {
-    std::lock_guard lock(detail::gns_mutex());
     if (iface == nullptr)
       return;
     switch (info->m_info.m_eState) {

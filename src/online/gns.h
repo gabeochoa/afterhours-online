@@ -16,12 +16,8 @@
 //   set_local_peer_id() (see the Hello/Welcome handshake in the game).
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
-// - Threading: every method may be called from any thread, on the same
-//   endpoint or different ones -- a server on its own thread beside a
-//   main-thread client is the case this exists for. Calls serialize on
-//   one backend mutex because GNS callback dispatch is process-wide.
-//   Object lifetime is still the caller's: do not destroy a transport
-//   while another thread is calling a method on that same transport.
+// - Every method may be called from any thread; destruction during a
+//   call on that same transport remains the caller's bug.
 
 #include <memory>
 #include <optional>

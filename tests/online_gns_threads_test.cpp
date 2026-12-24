@@ -1,8 +1,4 @@
-// Pharmasea mig-M14: the listen-server shape. A server endpoint lives on
-// its own thread while the main thread runs a client, a third thread sends,
-// and a fourth reads stats -- over real UDP, because the race was in
-// RunCallbacks dispatching every endpoint in the process.
-
+// Links like online_gns_test.cpp.
 #include "../src/online/gns.h"
 #include "../src/online/online.h"
 
@@ -34,11 +30,7 @@ static std::uint16_t listen_scanning(GnsTransport &transport,
 }
 
 int main() {
-  // Process lifetime first: concurrent acquire/release, registries, and
-  // listen sockets. One anchor endpoint keeps GNS initialized through the
-  // rounds -- rapid Kill/Init cycles trip an assertion inside GNS itself,
-  // and the zero transition is covered by closing the anchor before the
-  // server below re-acquires.
+  // An anchor avoids rapid GNS Kill/Init cycles, which assert inside GNS.
   std::atomic<int> lifecycle_failures{0};
   {
     GnsTransport anchor;
