@@ -66,7 +66,11 @@ def compile_and_run(name: str, sources: list[str], out: Path,
     else:
         cxx = os.environ.get("CXX", "clang++" if sys.platform == "darwin" else "c++")
         command = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Wpedantic",
-                   "-Werror", "-O1", *[f"-D{d}" for d in defines]]
+                   "-Werror",
+                   # -O0: GCC 13 at -O1 reports maybe-uninitialized
+                   # inside libstdc++ variant move assignment, in code
+                   # this library does not own. Warnings stay errors.
+                   "-O0", *[f"-D{d}" for d in defines]]
         if gns:
             command.append(f"-I{ROOT / 'vendor' / 'gns' / 'include'}")
         command += sources
