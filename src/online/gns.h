@@ -28,7 +28,10 @@ namespace afterhours::online {
 
 class GnsTransport final : public Transport {
 public:
-  GnsTransport();
+  static constexpr std::size_t kDefaultMaxPeers = 4;
+
+  // Server cap; zero rejects everyone.
+  explicit GnsTransport(std::size_t max_peers = kDefaultMaxPeers);
   ~GnsTransport() override;
 
   bool listen(std::uint16_t port) override;
@@ -52,6 +55,7 @@ public:
   // Connected peers (server: accepted clients; client: {kServerPeer}
   // once connected). Useful for session bookkeeping and tests.
   [[nodiscard]] std::vector<PeerId> peers() const;
+  [[nodiscard]] std::size_t max_peers() const;
 
 private:
   struct Impl;

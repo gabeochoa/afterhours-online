@@ -316,13 +316,12 @@ revisit separating lifetime/registry state from endpoint logic then.
 - NAT hole punching, relay, room codes, and rendezvous.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
 - Rollback/lockstep. The demonstrated model is authoritative snapshots.
-- More than the GNS backend's current four remote peers.
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
 
 ## Test evidence limits
 
-Covered: codec/local units, a 24-scenario transport contract matrix
+Covered: codec/local units, a 25-scenario transport contract matrix
 over Local and real GNS loopback, fault injection above the transport,
 and Pumpkin Beachball's multi-process game scenarios.
 

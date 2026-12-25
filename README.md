@@ -31,8 +31,9 @@ never compile or link it.
 - `tests/online_gns_test.cpp` — server+client loopback over real UDP:
   connect, reliable/unreliable delivery, peer ids, channel mapping, drop.
 
-Server allocates peer ids (`kServerPeer`, then `kFirstRemotePeer` up, cap
-4); a client's local id stays invalid until the game handshake calls
+Server allocates peer ids (`kServerPeer`, then `kFirstRemotePeer` up;
+four remote peers by default, `GnsTransport(max_peers)` to change it); a
+client's local id stays invalid until the game handshake calls
 `set_local_peer_id`. Channels map 1:1 to GNS send flags. For how the
 backend works inside (callback routing, poll order, close paths), see
 `docs/gns-internals.md`. Known dev-machine
@@ -50,7 +51,7 @@ self-contained preserves the same public header surface either way.
   units. No dependencies.
 - `tests/online_gns_test.cpp` — small real-UDP smoke test.
 - `tests/online_e2e_test.cpp` — configurable end-to-end contract matrix:
-  24 scenarios (lifecycle, routing, channels, payload boundaries,
+  25 scenarios (lifecycle, routing, channels, payload boundaries,
   disconnects, capacity, simultaneous joins, flood, reconnect/restart, and
   fault injection) run against `LocalTransport` and, when compiled with
   `-DONLINE_E2E_WITH_GNS`, `GnsTransport`. Run it with `--help`; backend

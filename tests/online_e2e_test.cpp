@@ -130,6 +130,7 @@ public:
   virtual bool listen(Transport &transport) = 0;
   virtual bool connect(Transport &transport) = 0;
   virtual std::uint16_t unused_port() = 0;
+  virtual bool set_max_clients(std::size_t) { return false; }
 };
 
 class LocalDriver final : public Driver {
@@ -175,7 +176,7 @@ public:
 
   [[nodiscard]] BackendCaps caps() const override {
     BackendCaps caps;
-    caps.max_clients = 4;
+    caps.max_clients = max_clients_;
     return caps;
   }
 
@@ -183,7 +184,7 @@ public:
 
   std::unique_ptr<Transport> make_endpoint(FaultConfig faults = {}) override {
     return online_testing::maybe_wrap_faults(
-        std::make_unique<GnsTransport>(), faults);
+        std::make_unique<GnsTransport>(max_clients_), faults);
   }
 
   bool listen(Transport &transport) override {
@@ -213,6 +214,11 @@ public:
     return 0;
   }
 
+  bool set_max_clients(std::size_t max_clients) override {
+    max_clients_ = max_clients;
+    return true;
+  }
+
 private:
   std::uint16_t take_candidate() {
     static std::uint16_t next = 0;
@@ -226,6 +232,7 @@ private:
 
   const Options &options_;
   std::uint16_t port_ = 0;
+  std::size_t max_clients_ = GnsTransport::kDefaultMaxPeers;
 };
 #endif
 
@@ -809,6 +816,13 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
              "accepted client still works after rejection");
 }
 
+static void scenario_capacity_configured_cap(TestContext &ctx, Driver &driver) {
+  if (!driver.set_max_clients(6))
+    ctx.skip("backend capacity is not configurable");
+  ctx.expect(driver.caps().max_clients == 6, "configured cap is reported");
+  scenario_capacity_and_extra_client(ctx, driver);
+}
+
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
@@ -1175,6 +1189,8 @@ inline const std::vector<Scenario> &all_scenarios() {
        scenario_disconnect_server_close},
       {"capacity_and_extra_client", "peer capacity and rejection behavior",
        scenario_capacity_and_extra_client},
+      {"capacity_configured_cap", "a server cap above the default four",
+       scenario_capacity_configured_cap},
       {"simultaneous_clients", "concurrent joins and peer mapping",
        scenario_simultaneous_clients},
       {"flood_and_drain", "burst traffic and receive draining",
