@@ -90,6 +90,11 @@ Decide and document one endpoint contract:
 - endpoint strings that may be DNS names, resolved by the backend with
   explicit resolution errors and an IPv4/IPv6 selection policy.
 
+Resolution (draft): the second contract. `resolve.h` resolves via the
+OS with an `AddressFamilyPolicy`; GNS reports `last_connect_error()`.
+An accepted-but-unreachable address is a Disconnected event, not a
+retry.
+
 ### 5. The ECS layer from the original plan is absent
 
 The core deliberately has no ECS dependency. That part works: a game

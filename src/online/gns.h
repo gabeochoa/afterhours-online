@@ -20,9 +20,11 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "core.h"
+#include "endpoint.h"
 
 namespace afterhours::online {
 
@@ -52,6 +54,12 @@ public:
   // Connected peers (server: accepted clients; client: {kServerPeer}
   // once connected). Useful for session bookkeeping and tests.
   [[nodiscard]] std::vector<PeerId> peers() const;
+
+  // Set before connect().
+  void set_address_family_policy(AddressFamilyPolicy policy);
+
+  // Why connect() returned false; empty once a connect started.
+  [[nodiscard]] std::string last_connect_error() const;
 
 private:
   struct Impl;

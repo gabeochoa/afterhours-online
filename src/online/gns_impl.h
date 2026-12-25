@@ -35,6 +35,7 @@
 #include <string>
 
 #include "gns.h"
+#include "resolve.h"
 
 namespace afterhours::online::detail {
 
@@ -182,6 +183,8 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   std::map<PeerId, HSteamNetConnection> peer_to_conn;
   PeerId next_peer = kFirstRemotePeer;
   std::deque<Event> pending;
+  AddressFamilyPolicy address_policy = AddressFamilyPolicy::PreferIPv4;
+  std::string connect_error;
 
   SteamNetworkingConfigValue_t callback_opt() {
     SteamNetworkingConfigValue_t opt;
@@ -218,22 +221,36 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool connect(std::string_view host, std::uint16_t port) {
-    if (open || !detail::gns_acquire())
+    connect_error.clear();
+    if (open)
       return false;
+    const ResolveResult resolved = resolve_host(host, port, address_policy);
+    if (!resolved.ok()) {
+      connect_error = resolved.error;
+      return false;
+    }
+    if (!detail::gns_acquire()) {
+      connect_error = "GameNetworkingSockets would not initialise";
+      return false;
+    }
     acquired = true;
     iface = detail::gns_iface();
 
-    std::string target(host);
-    target += ':';
-    target += std::to_string(port);
-    SteamNetworkingIPAddr addr;
-    if (!addr.ParseString(target.c_str())) {
-      close();
-      return false;
-    }
+    // Async failure is Disconnected, not a retry of the next address.
     SteamNetworkingConfigValue_t opt = callback_opt();
-    client_conn = iface->ConnectByIPAddress(addr, 1, &opt);
+    for (const ResolvedAddress &address : resolved.addresses) {
+      const std::string target =
+          format_endpoint({address.address, address.port, address.ipv6});
+      SteamNetworkingIPAddr addr;
+      if (!addr.ParseString(target.c_str()))
+        continue;
+      client_conn = iface->ConnectByIPAddress(addr, 1, &opt);
+      if (client_conn != k_HSteamNetConnection_Invalid)
+        break;
+    }
     if (client_conn == k_HSteamNetConnection_Invalid) {
+      connect_error = "GameNetworkingSockets refused every address for '" +
+                      std::string(host) + "'";
       close();
       return false;
     }
@@ -243,7 +260,6 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     open = true;
     return true;
   }
-
   void close() {
     if (!open && !acquired)
       return;
