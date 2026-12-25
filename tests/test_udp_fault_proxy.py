@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Proxy faults against a plain UDP echo server."""
-
 import socket
 import tempfile
 import threading

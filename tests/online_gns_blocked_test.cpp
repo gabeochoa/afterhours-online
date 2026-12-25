@@ -1,4 +1,3 @@
-// Run through tests/run_blocked_udp_e2e.py; links like online_gns_test.cpp.
 #include "../src/online/gns.h"
 
 #include <algorithm>
@@ -26,7 +25,7 @@ struct Client {
   double ended_after = -1;
 };
 
-} // namespace
+}
 
 int main(int argc, char *argv[]) {
   std::uint16_t server_port = 0;

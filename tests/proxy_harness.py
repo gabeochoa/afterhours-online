@@ -1,5 +1,3 @@
-"""Start/stop tools/udp_fault_proxy.py for the proxy tests."""
-
 import json
 import socket
 import subprocess
