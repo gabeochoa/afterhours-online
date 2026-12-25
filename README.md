@@ -51,7 +51,7 @@ self-contained preserves the same public header surface either way.
   units. No dependencies.
 - `tests/online_gns_test.cpp` — small real-UDP smoke test.
 - `tests/online_e2e_test.cpp` — configurable end-to-end contract matrix:
-  24 scenarios (lifecycle, routing, channels, payload boundaries,
+  26 scenarios (lifecycle, routing, channels, payload boundaries,
   disconnects, capacity, simultaneous joins, flood, reconnect/restart, and
   fault injection) run against `LocalTransport` and, when compiled with
   `-DONLINE_E2E_WITH_GNS`, `GnsTransport`. Run it with `--help`; backend

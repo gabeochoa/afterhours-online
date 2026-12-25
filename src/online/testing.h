@@ -339,6 +339,18 @@ public:
     return inner_ && inner_->disconnect(peer);
   }
 
+  void set_admission_policy(AdmissionPolicy policy) override {
+    if (inner_)
+      inner_->set_admission_policy(std::move(policy));
+  }
+  [[nodiscard]] std::size_t parked_admissions() const override {
+    return inner_ ? inner_->parked_admissions() : 0;
+  }
+  void retry_parked_admissions() override {
+    if (inner_)
+      inner_->retry_parked_admissions();
+  }
+
   bool send(PeerId to, std::span<const std::byte> payload,
             Channel channel) override {
     if (!inner_)

@@ -25,7 +25,7 @@ Beachball is the reference implementation (`tests/net_probe.cpp` and
 From Pumpkin Beachball, which already has Make targets wired:
 
 ```sh
-make online-e2e-test      # LocalTransport matrix (24 scenarios)
+make online-e2e-test      # LocalTransport matrix (26 scenarios)
 make online-e2e-gns-test  # Local + GNS over real UDP loopback
 make online-e2e           # transport matrix + default game-process scenarios
 make online-test          # the above plus the original GNS smoke test

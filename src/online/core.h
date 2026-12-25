@@ -6,8 +6,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -75,6 +77,48 @@ struct Packet {
 
 using Event = std::variant<Connected, Disconnected, Packet>;
 
+struct AdmissionRequest {
+  std::string remote_address; // numeric; empty in-process
+  std::uint16_t remote_port = 0;
+  std::uint16_t listen_port = 0;
+  std::size_t connected_peers = 0;
+  std::size_t max_peers = 0; // 0 means the backend has no cap
+  bool in_process = false;
+};
+
+struct AdmissionDecision {
+  enum class Kind { Accept, Reject, Park };
+
+  Kind kind = Kind::Accept;
+  // Reject: shown to the other end. Park: server log only.
+  std::string reason;
+
+  static AdmissionDecision accept() { return {}; }
+  static AdmissionDecision reject(std::string reason) {
+    return {Kind::Reject, std::move(reason)};
+  }
+  static AdmissionDecision park(std::string reason = {}) {
+    return {Kind::Park, std::move(reason)};
+  }
+};
+
+using AdmissionPolicy =
+    std::function<AdmissionDecision(const AdmissionRequest &)>;
+
+namespace detail {
+// A throwing policy rejects; it must not unwind through a C callback.
+inline AdmissionDecision evaluate_admission(const AdmissionPolicy &policy,
+                                            const AdmissionRequest &request) {
+  if (!policy)
+    return AdmissionDecision::accept();
+  try {
+    return policy(request);
+  } catch (...) {
+    return AdmissionDecision::reject("admission policy failed");
+  }
+}
+}
+
 class Transport {
 public:
   Transport() = default;
@@ -113,12 +157,22 @@ public:
   [[nodiscard]] virtual bool is_server() const = 0;
   [[nodiscard]] virtual bool is_open() const = 0;
 
+  // Parked: no PeerId/packets until retry_parked_admissions().
+  virtual void set_admission_policy(AdmissionPolicy policy) {
+    admission_policy = std::move(policy);
+  }
+  [[nodiscard]] virtual std::size_t parked_admissions() const { return 0; }
+  virtual void retry_parked_admissions() {}
+
   // Connection health for one peer, when the backend can measure it.
   // Backends without a native source return std::nullopt (the default).
   [[nodiscard]] virtual std::optional<ConnectionStats>
   connection_stats(PeerId) const {
     return std::nullopt;
   }
+
+protected:
+  AdmissionPolicy admission_policy;
 };
 
 inline std::vector<std::byte> bytes_from(std::string_view text) {

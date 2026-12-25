@@ -812,6 +812,98 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
              "accepted client still works after rejection");
 }
 
+static void scenario_admission_reject(TestContext &ctx, Driver &driver) {
+  Session session(driver, ctx.options);
+  int requests = 0;
+  AdmissionRequest seen;
+  session.server->set_admission_policy(
+      [&](const AdmissionRequest &request) {
+        requests++;
+        seen = request;
+        return AdmissionDecision::reject("match already started");
+      });
+  ctx.require(session.listen(), "server listens");
+  const std::size_t refused = session.add_client();
+  const bool started = driver.connect(session.client(refused));
+  session.refresh_pump();
+  if (driver.caps().synchronous_connect_rejection) {
+    ctx.expect(!started, "in-process refusal is a false connect");
+  } else {
+    ctx.expect(started, "socket connect starts before the policy runs");
+    ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+                 return online_testing::has_disconnected(
+                     events, endpoint_name(refused), kServerPeer);
+               }),
+               "refused client gets a terminal event");
+    bool rejected = false;
+    for (const auto &recorded : session.log())
+      if (const auto *d = std::get_if<Disconnected>(&recorded.event))
+        rejected = rejected || d->reason == DisconnectReason::Rejected;
+    ctx.expect(rejected, "carrying Rejected, not an ordinary close");
+  }
+  ctx.expect(requests == 1 && seen.connected_peers == 0 &&
+                 seen.listen_port == session.port(),
+             "the policy saw the listen port and an empty server");
+  ctx.expect(count_connected_on(session.log(), "server") == 0,
+             "nobody was accepted first");
+
+  session.server->set_admission_policy({});
+  const std::size_t welcome = session.add_client();
+  ctx.require(session.connect_client(welcome),
+              "clearing the policy accepts again");
+}
+
+static void scenario_admission_park(TestContext &ctx, Driver &driver) {
+  Session session(driver, ctx.options);
+  int mode = 0; // 0 park, 1 accept, 2 reject
+  session.server->set_admission_policy(
+      [&](const AdmissionRequest &) {
+        return mode == 0 ? AdmissionDecision::park("loading")
+               : mode == 1 ? AdmissionDecision::accept()
+                           : AdmissionDecision::reject("loading failed");
+      });
+  ctx.require(session.listen(), "server listens");
+  const std::size_t held = session.add_client();
+  ctx.require(driver.connect(session.client(held)), "client starts");
+  session.refresh_pump();
+  session.pump_for(250);
+  ctx.expect(session.server->parked_admissions() == 1,
+             "the connection is parked");
+  ctx.expect(count_connected_on(session.log(), "server") == 0 &&
+                 !online_testing::has_connected(
+                     session.log(), endpoint_name(held), kServerPeer),
+             "and neither end has been told it connected");
+
+  mode = 1;
+  session.server->retry_parked_admissions();
+  ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+               return online_testing::has_connected(
+                          events, endpoint_name(held), kServerPeer) &&
+                      count_connected_on(events, "server") == 1;
+             }),
+             "retry accepts the parked connection");
+  ctx.expect(session.server->parked_admissions() == 0, "nobody left parked");
+  ctx.require(session.learn_client_peer(held), "server allocated a peer");
+  ctx.require(send_text(session.client(held), kServerPeer, "after-park"),
+              "parked-then-accepted client sends");
+  ctx.expect(wait_for_packet(session, "server", "after-park").has_value(),
+             "and the packet crosses");
+
+  mode = 0;
+  const std::size_t doomed = session.add_client();
+  ctx.require(driver.connect(session.client(doomed)), "second client starts");
+  session.refresh_pump();
+  session.pump_for(250);
+  ctx.expect(session.server->parked_admissions() == 1, "parked again");
+  mode = 2;
+  session.server->retry_parked_admissions();
+  ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+               return online_testing::has_disconnected(
+                   events, endpoint_name(doomed), kServerPeer);
+             }),
+             "a parked connection can still be refused, terminally");
+}
+
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
@@ -1179,6 +1271,9 @@ inline const std::vector<Scenario> &all_scenarios() {
        scenario_disconnect_server_close},
       {"capacity_and_extra_client", "peer capacity and rejection behavior",
        scenario_capacity_and_extra_client},
+      {"admission_reject", "pre-accept policy refusal", scenario_admission_reject},
+      {"admission_park", "parked connection, then accept or refuse",
+       scenario_admission_park},
       {"simultaneous_clients", "concurrent joins and peer mapping",
        scenario_simultaneous_clients},
       {"flood_and_drain", "burst traffic and receive draining",
