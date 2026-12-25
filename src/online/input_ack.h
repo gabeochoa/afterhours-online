@@ -1,7 +1,6 @@
 #pragma once
 
-// Sequences start at 1 (0 = nothing yet). A long outage still loses
-// inputs; dropped() counts them.
+// Sequences start at 1; dropped() counts outage loss.
 
 #include <algorithm>
 #include <cstddef>
@@ -111,4 +110,4 @@ private:
   std::uint64_t applied_count = 0;
 };
 
-} // namespace afterhours::online
+}
