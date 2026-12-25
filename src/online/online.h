@@ -5,6 +5,7 @@
 #include "codec.h"
 #include "core.h"
 #include "endpoint.h"
+#include "handshake.h"
 #include "local.h"
 #include "serialize.h"
 #include "session.h"

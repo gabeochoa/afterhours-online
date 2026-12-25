@@ -112,6 +112,9 @@ Update (draft): `session.h` proposes the ECS-free seam
 (`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
 build the native plugin on it, or stay transport-only.
 
+Update (draft): `handshake.h` adds `HandshakeServer<Side, Hello>`
+over the session's PeerBook. It does not settle the ECS decision.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
