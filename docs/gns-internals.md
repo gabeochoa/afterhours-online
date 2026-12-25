@@ -100,6 +100,12 @@ Every listen/connect path registers its handles before GNS can report
 on them, and close/disconnect paths erase them before closing so a
 late callback cannot find a dying `Impl`.
 
+## Threading
+
+One recursive, leaked mutex serializes the backend: GNS dispatch is
+process-wide, so per-endpoint locks would still need global ordering.
+Destroying a transport during a call on it remains the caller's bug.
+
 ## Server flow
 
 `listen(port)`:

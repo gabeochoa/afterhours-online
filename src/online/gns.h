@@ -16,6 +16,7 @@
 //   set_local_peer_id() (see the Hello/Welcome handshake in the game).
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
+// - Any thread may call any method; destruction during a call is caller's.
 
 #include <memory>
 #include <optional>

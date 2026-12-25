@@ -49,6 +49,8 @@ self-contained preserves the same public header surface either way.
 - `tests/online_core_test.cpp` — codec, local transport, and test-support
   units. No dependencies.
 - `tests/online_gns_test.cpp` — small real-UDP smoke test.
+- `tests/online_gns_threads_test.cpp` — server thread beside a main-thread
+  client, concurrent senders/readers, and concurrent lifecycle rounds.
 - `tests/online_e2e_test.cpp` — configurable end-to-end contract matrix:
   24 scenarios (lifecycle, routing, channels, payload boundaries,
   disconnects, capacity, simultaneous joins, flood, reconnect/restart, and

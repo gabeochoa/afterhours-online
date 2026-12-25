@@ -37,23 +37,14 @@ std::optional<ConnectionStats>
 GnsTransport::connection_stats(PeerId peer) const {
   return impl_->connection_stats(peer);
 }
-PeerId GnsTransport::local_peer_id() const { return impl_->local_id; }
-bool GnsTransport::is_server() const { return impl_->server; }
-bool GnsTransport::is_open() const { return impl_->open; }
-void GnsTransport::set_local_peer_id(PeerId peer) { impl_->local_id = peer; }
-
-std::vector<PeerId> GnsTransport::peers() const {
-  std::vector<PeerId> out;
-  if (impl_->server) {
-    for (const auto &[peer, conn] : impl_->peer_to_conn) {
-      out.push_back(peer);
-      (void)conn;
-    }
-  } else if (impl_->client_connected) {
-    out.push_back(kServerPeer);
-  }
-  return out;
+PeerId GnsTransport::local_peer_id() const { return impl_->local_peer_id(); }
+bool GnsTransport::is_server() const { return impl_->is_server(); }
+bool GnsTransport::is_open() const { return impl_->is_open(); }
+void GnsTransport::set_local_peer_id(PeerId peer) {
+  impl_->set_local_peer_id(peer);
 }
+
+std::vector<PeerId> GnsTransport::peers() const { return impl_->peers(); }
 
 bool gns_backend_linked() { return true; }
 
