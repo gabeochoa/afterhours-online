@@ -207,7 +207,7 @@ struct Snap {
   float y = 0.f;
 };
 static Snap lerp_snap(const Snap &a, const Snap &b, float t) {
-  return {a.x + (b.x - a.x) * t, 42.f}; // y proves "rest from newer"
+  return {a.x + (b.x - a.x) * t, 42.f};
 }
 enum class Msg : std::uint8_t { Hello = 3, Input = 1 };
 struct Hello {
@@ -217,7 +217,7 @@ struct Hello {
 constexpr auto serialize(auto &archive, Hello &packet) {
   return archive(packet.version, packet.character);
 }
-} // namespace session_layer_test
+}
 
 static void test_snapshot_buffer_and_rate_gate() {
   using namespace session_layer_test;
