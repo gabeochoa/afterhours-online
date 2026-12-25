@@ -42,9 +42,7 @@ namespace afterhours::online::detail {
 // Process-wide GNS state lives here, before the per-endpoint Impl below.
 // One process-wide GNS lifetime, refcounted across transports so a
 // loopback test can run a server and a client in the same process.
-// One recursive, leaked lock: RunCallbacks dispatches every endpoint,
-// registries are process-wide, and poll/broadcast reenter. detail::
-// and on_status_changed assume it is held.
+// One recursive leaked lock; detail::/callbacks assume it held.
 inline std::recursive_mutex &gns_mutex() {
   static auto *mutex = new std::recursive_mutex();
   return *mutex;

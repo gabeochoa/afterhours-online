@@ -1,4 +1,3 @@
-// Links like online_gns_test.cpp.
 #include "../src/online/gns.h"
 #include "../src/online/online.h"
 
@@ -136,7 +135,7 @@ int main() {
              *received.rbegin() == kPackets - 1,
          "echo set is the whole range");
 
-  client.close(); // another endpoint is still polling
+  client.close();
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   stop = true;
   server_thread.join();
