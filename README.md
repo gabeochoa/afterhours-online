@@ -18,6 +18,7 @@ flag, Steamworks, or GNS to a build.
 | `src/online/codec.h` | Typed-packet codec over zpp::bits: type byte first, validated on decode, exact exhaustion required |
 | `src/online/endpoint.h` | `parse_endpoint`/`format_endpoint` (syntax-only contract, see header), `ConnectAttempt` deadline/status UX, per-peer `RttTracker`, `EdgeLatch` for unreliable inputs |
 | `src/online/session.h` | Session adapter seam: `PeerBook<Side>` assignment bookkeeping and `SessionDriver` event pump (ECS-free; see header for the proposed adapter decision) |
+| `src/online/ecs.h` | Optional Afterhours plugin on that seam: peers as entities, inbox/outbox, poll/send/reap systems. The only header here that includes Afterhours |
 
 Backends that need a real library (standalone GNS first, Steamworks later)
 are intentionally **opt-in**: a game that wants one adds that backend's one

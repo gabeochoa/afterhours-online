@@ -112,6 +112,10 @@ Update (draft): `session.h` proposes the ECS-free seam
 (`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
 build the native plugin on it, or stay transport-only.
 
+Update (draft): `ecs.h` builds the plugin on the seam, the only header
+that includes Afterhours. No consumer has adopted it; the decision is
+still the owner's.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
