@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Package/fetch round-trip with a fake archive."""
-
 import hashlib
 import shutil
 import subprocess

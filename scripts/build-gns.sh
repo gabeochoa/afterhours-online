@@ -1,7 +1,5 @@
 #!/bin/sh
-# Build pinned GNS into vendor/gns/. Consumers fetch CI artifacts instead
-# (fetch-gns.sh). GNS_TOOLCHAIN_FILE + GNS_TRIPLET + GNS_DEPS_LIB = static
-# vcpkg release path; otherwise local macOS/Homebrew, dylib caveat included.
+# GNS_TOOLCHAIN_FILE+TRIPLET+DEPS_LIB: static vcpkg; else Homebrew (dylibs).
 # Local requirements: brew install cmake protobuf abseil openssl@3
 set -eu
 
@@ -66,7 +64,6 @@ if [ -z "$LIB" ]; then
 fi
 
 mkdir -p "$OUT/lib" "$OUT/include"
-# No stale archives from another platform.
 rm -f "$OUT"/lib/*.a "$OUT"/lib/*.lib
 cp "$LIB" "$OUT/lib/"
 rm -rf "$OUT/include/steam"

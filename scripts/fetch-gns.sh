@@ -1,6 +1,5 @@
 #!/bin/sh
-# Fetch static GNS into vendor/gns/: --tag T | --from-file A [--sums F]
-# No unverified mode.
+# --tag T | --from-file A [--sums F]; no unverified mode.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

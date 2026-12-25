@@ -1,5 +1,4 @@
 #!/bin/sh
-# Release platform id for this machine, or fail.
 set -eu
 
 os="$(uname -s 2>/dev/null || echo unknown)"

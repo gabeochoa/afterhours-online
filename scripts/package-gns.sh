@@ -1,5 +1,4 @@
 #!/bin/sh
-# Package vendor/gns/ plus SHA256: package-gns.sh [output-dir]
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

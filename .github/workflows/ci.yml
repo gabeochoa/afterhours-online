@@ -88,7 +88,6 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # Clean checkout, no vcpkg/protobuf: artifact and checksum only.
   fresh-clone:
     name: fresh clone (${{ matrix.platform }})
     needs: gns

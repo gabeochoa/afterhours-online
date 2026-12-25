@@ -1,5 +1,4 @@
 #!/bin/sh
-# Fail if a binary loads GNS/protobuf/Abseil/OpenSSL dynamically.
 set -eu
 
 BIN="${1:?usage: check-dynamic-deps.sh <binary>}"
