@@ -1,7 +1,6 @@
 #pragma once
 
-// Determinism is the game's promise: platform floats, unordered
-// iteration, and wall-clock reads in the step break it. No consumer yet.
+// Determinism is the game's promise; floats/unordered/clock reads break it.
 
 #include <algorithm>
 #include <cstddef>
@@ -33,14 +32,13 @@ public:
     DeterministicMode mode = DeterministicMode::Rollback;
   };
 
-  // Refusals are named, not boolean.
   enum class Confirm {
-    Stored, // for a tick not simulated yet
+    Stored,
     PredictedRight,
-    RolledBack, // history was rewritten and resimulated
+    RolledBack,
     Duplicate,
-    Conflict, // a different input for a confirmed tick: protocol bug
-    TooOld,   // beyond max_rollback; the snapshot is gone
+    Conflict,
+    TooOld,
     UnknownPlayer,
   };
 
@@ -214,4 +212,4 @@ private:
   std::size_t too_old_ = 0;
 };
 
-} // namespace afterhours::online
+}

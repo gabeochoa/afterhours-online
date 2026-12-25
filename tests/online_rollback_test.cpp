@@ -1,5 +1,3 @@
-// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
-// tests/online_rollback_test.cpp
 #include "../src/online/rollback.h"
 
 #include <cstdio>
@@ -38,7 +36,7 @@ static void step(State &state, const std::vector<Input> &inputs, std::int64_t) {
     if (inputs[player].jump)
       state.score += player == 0 ? 1 : 10;
   }
-  if (state.x[0] >= state.x[1]) { // a collision both peers must agree on
+  if (state.x[0] >= state.x[1]) {
     state.x[0] = state.x[1] - 1;
     state.velocity[0] = -state.velocity[0];
   }
@@ -65,7 +63,7 @@ static Input scripted(int player, int frame) {
 int main() {
   constexpr int kDelay = 2;
   constexpr int kFrames = 240;
-  constexpr int kLatency = 6; // frames an input spends on the wire
+  constexpr int kLatency = 6;
 
   State truth;
   for (int tick = 0; tick < kFrames; ++tick) {
