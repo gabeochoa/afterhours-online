@@ -1,7 +1,6 @@
 #pragma once
 
-// Decode and validate before taking a slot; Bye reliably before any
-// drop. Schemas and dispatch stay in the game; the book is the session's.
+// Validate before taking a slot; Bye reliably before any drop.
 
 #include <cstddef>
 #include <functional>
@@ -138,4 +137,4 @@ private:
   std::uint64_t full_count = 0;
 };
 
-} // namespace afterhours::online
+}
