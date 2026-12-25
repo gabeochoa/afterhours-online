@@ -40,7 +40,7 @@ private:
                       : nanoseconds{0}};
 }
 
-// No extrapolation; sampling prunes entries before the bracketing pair.
+// No extrapolation.
 // Lerp(a, b, t) should take non-lerped fields from b, the newer value.
 template <typename T> class SnapshotBuffer {
 public:
@@ -119,8 +119,7 @@ private:
   std::uint64_t stale = 0;
 };
 
-// Delay from inter-arrival jitter, tick gaps accounted. Rises fast and
-// falls slowly: underrunning freezes, a few extra ticks do not.
+// Tick gaps accounted; rises fast, falls slowly.
 class AdaptiveInterpolationDelay {
 public:
   using Clock = std::chrono::steady_clock;
@@ -191,4 +190,4 @@ private:
   double jitter_seconds = 0.0;
   std::uint64_t samples = 0;
 };
-} // namespace afterhours::online
+}

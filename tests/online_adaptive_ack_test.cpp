@@ -1,5 +1,3 @@
-// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
-// tests/online_adaptive_ack_test.cpp
 #include "../src/online/input_ack.h"
 #include "../src/online/snapshot.h"
 
@@ -46,7 +44,7 @@ int main() {
     std::uint64_t tick = 0;
     delay.observe(++tick, now);
     for (int i = 0; i < 30; ++i) {
-      now += (i % 2 == 0) ? 140ms : 10ms; // 50ms ticks, badly delivered
+      now += (i % 2 == 0) ? 140ms : 10ms;
       delay.observe(++tick, now);
     }
     const std::uint64_t jittery = delay.delay_ticks();
@@ -105,9 +103,9 @@ int main() {
     sender.note_ack(receiver.ack());
     check(sender.unacked() == 0, "the ack retires it");
 
-    sender.push(Input{true, 1});  // the jump
-    (void)sender.for_send(8);     // ...in a packet that is dropped
-    sender.push(Input{false, 1}); // next tick
+    sender.push(Input{true, 1});
+    (void)sender.for_send(8);
+    sender.push(Input{false, 1});
     check(deliver(sender.for_send(8)) == 2,
           "redundancy carries the dropped input in the next packet");
     check(jumps == 1 && applied == std::vector<std::uint64_t>{1, 2, 3},

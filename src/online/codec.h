@@ -1,7 +1,6 @@
 #pragma once
 
-// Type byte + message. A message's serialize() archives fields only;
-// decode requires exact exhaustion, so trailing bytes are rejected.
+// serialize() archives fields only; decode requires exact exhaustion.
 
 #include <cstddef>
 #include <cstdint>
@@ -50,4 +49,4 @@ decode_typed(std::span<const std::byte> bytes, Enum expected) {
   return message;
 }
 
-} // namespace afterhours::online
+}
