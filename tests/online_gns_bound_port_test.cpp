@@ -1,4 +1,4 @@
-// Links like online_gns_test.cpp. POSIX cannot tell registry from kernel.
+// POSIX cannot tell registry from kernel.
 #include "../src/online/gns.h"
 
 #include <chrono>
