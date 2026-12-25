@@ -138,8 +138,7 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
   return *registry;
 }
 
-// Windows lets a second UDP socket bind a held port; this registry
-// refuses it everywhere. Port 0 is unregistered: the OS choice is unreadable.
+// Windows binds held ports; registry refuses. Port 0 choice is unreadable.
 inline std::mutex &gns_bound_ports_mutex() {
   static auto *mutex = new std::mutex();
   return *mutex;
