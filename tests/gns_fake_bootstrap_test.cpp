@@ -1,4 +1,4 @@
-// No GNS archive on that line: naming the standalone path stops the link.
+// No GNS archive: naming the standalone path should stop the link.
 #include "../src/online/networking_bootstrap.h"
 
 #include <cstdio>
