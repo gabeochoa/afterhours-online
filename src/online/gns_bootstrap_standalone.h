@@ -34,4 +34,4 @@ ISteamNetworkingSockets *bootstrap_acquire() {
 
 void bootstrap_release() { GameNetworkingSockets_Kill(); }
 
-} // namespace afterhours::online::detail
+}

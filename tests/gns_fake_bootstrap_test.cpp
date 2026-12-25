@@ -1,4 +1,3 @@
-// clang++ -std=c++23 -Ivendor/gns/include tests/gns_fake_bootstrap_test.cpp
 // No GNS archive on that line: naming the standalone path stops the link.
 #include "../src/online/networking_bootstrap.h"
 
@@ -9,7 +8,7 @@ int acquires = 0;
 int releases = 0;
 bool fail_next = false;
 int fake_interface = 0;
-} // namespace
+}
 
 namespace afterhours::online::detail {
 
@@ -24,7 +23,7 @@ ISteamNetworkingSockets *bootstrap_acquire() {
 
 void bootstrap_release() { releases++; }
 
-} // namespace afterhours::online::detail
+}
 
 #include "../src/online/gns_impl.h"
 
