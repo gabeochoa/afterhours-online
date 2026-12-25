@@ -165,6 +165,10 @@ Split acquisition/lifetime from connection logic before adding
 and accessor selection. Add an SDK-gated or fake-interface compile
 check so the seam cannot silently hardcode the standalone path again.
 
+Resolution (draft, bootstrap only): `networking_bootstrap.h` is the
+seam; the fake-bootstrap test links with no GNS archive. Steamworks
+remains future scope.
+
 ### 9. Session admission is accept-first, game-reject-later
 
 The GNS server accepts a connection during the Connecting callback if
