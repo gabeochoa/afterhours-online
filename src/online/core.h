@@ -4,6 +4,7 @@
 // games. This file intentionally has no ECS, socket, Steam, or GNS
 // dependency: a game can include it without changing how it links.
 
+#include <any>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -31,6 +32,8 @@ enum class Channel : std::uint8_t {
 
 struct Connected {
   PeerId peer;
+  // Server only; always empty on a client.
+  std::any user_data{};
 };
 
 // Why a connection ended, in portable terms. Backends map their native
@@ -92,13 +95,18 @@ struct AdmissionDecision {
   Kind kind = Kind::Accept;
   // Reject: shown to the other end. Park: server log only.
   std::string reason;
+  // Parked data is kept; a retry accept's own data replaces it.
+  std::any user_data;
 
-  static AdmissionDecision accept() { return {}; }
-  static AdmissionDecision reject(std::string reason) {
-    return {Kind::Reject, std::move(reason)};
+  static AdmissionDecision accept(std::any user_data = {}) {
+    return {Kind::Accept, {}, std::move(user_data)};
   }
-  static AdmissionDecision park(std::string reason = {}) {
-    return {Kind::Park, std::move(reason)};
+  static AdmissionDecision reject(std::string reason) {
+    return {Kind::Reject, std::move(reason), {}};
+  }
+  static AdmissionDecision park(std::string reason = {},
+                                std::any user_data = {}) {
+    return {Kind::Park, std::move(reason), std::move(user_data)};
   }
 };
 
@@ -163,6 +171,10 @@ public:
   }
   [[nodiscard]] virtual std::size_t parked_admissions() const { return 0; }
   virtual void retry_parked_admissions() {}
+
+  // A copy, erased on disconnect; use a shared_ptr for shared state.
+  [[nodiscard]] virtual std::any peer_user_data(PeerId) const { return {}; }
+  virtual bool set_peer_user_data(PeerId, std::any) { return false; }
 
   // Connection health for one peer, when the backend can measure it.
   // Backends without a native source return std::nullopt (the default).

@@ -915,6 +915,75 @@ static void scenario_admission_park(TestContext &ctx, Driver &driver) {
              "a parked connection can still be refused, terminally");
 }
 
+static void scenario_admission_user_data(TestContext &ctx, Driver &driver) {
+  Session session(driver, ctx.options);
+  int requests = 0;
+  bool hold = true;
+  session.server->set_admission_policy([&](const AdmissionRequest &) {
+    ++requests;
+    if (requests == 1)
+      return AdmissionDecision::accept(std::string("spectator-slot-3"));
+    return hold ? AdmissionDecision::park("loading",
+                                          std::string("held-slot"))
+                : AdmissionDecision::accept();
+  });
+  ctx.require(session.listen(), "server listens");
+  const std::size_t first = session.add_client();
+  ctx.require(session.connect_client(first), "first client connects");
+  const PeerId first_peer = session.client_peer(first);
+
+  std::string on_event;
+  bool client_saw_data = false;
+  for (const auto &recorded : session.log()) {
+    const auto *connected = std::get_if<Connected>(&recorded.event);
+    if (!connected)
+      continue;
+    if (recorded.endpoint == "server" && connected->user_data.has_value())
+      on_event = std::any_cast<std::string>(connected->user_data);
+    if (recorded.endpoint != "server" && connected->user_data.has_value())
+      client_saw_data = true;
+  }
+  ctx.expect(on_event == "spectator-slot-3",
+             "admission data arrives on the server Connected event");
+  ctx.expect(!client_saw_data, "and never on the client's");
+  const std::any queried = session.server->peer_user_data(first_peer);
+  ctx.expect(queried.has_value() &&
+                 std::any_cast<std::string>(queried) == "spectator-slot-3",
+             "and stays queryable by peer while connected");
+  ctx.expect(session.server->set_peer_user_data(
+                 first_peer, std::string("promoted-to-player")),
+             "the game can replace it after the handshake");
+  ctx.expect(std::any_cast<std::string>(
+                 session.server->peer_user_data(first_peer)) ==
+                 "promoted-to-player",
+             "and read its own note back");
+  ctx.expect(!session.server->set_peer_user_data(424242, std::string("nobody")),
+             "data cannot be attached to a peer who is not there");
+
+  const std::size_t held = session.add_client();
+  ctx.require(driver.connect(session.client(held)), "second client starts");
+  session.refresh_pump();
+  session.pump_for(250);
+  ctx.expect(session.server->parked_admissions() == 1, "parked with data");
+  hold = false;
+  session.server->retry_parked_admissions();
+  ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+               return online_testing::has_connected(
+                   events, endpoint_name(held), kServerPeer);
+             }),
+             "retry accepts it");
+  ctx.require(session.learn_client_peer(held), "server allocated a peer");
+  const std::any held_data =
+      session.server->peer_user_data(session.client_peer(held));
+  ctx.expect(held_data.has_value() &&
+                 std::any_cast<std::string>(held_data) == "held-slot",
+             "parked data survives an accept that attached none");
+
+  ctx.expect(session.server->disconnect(first_peer), "server drops a peer");
+  ctx.expect(!session.server->peer_user_data(first_peer).has_value(),
+             "and its data goes with it, not into a growing map");
+}
+
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
@@ -1285,6 +1354,8 @@ inline const std::vector<Scenario> &all_scenarios() {
       {"admission_reject", "pre-accept policy refusal", scenario_admission_reject},
       {"admission_park", "parked connection, then accept or refuse",
        scenario_admission_park},
+      {"admission_user_data", "admission notes carried to Connected",
+       scenario_admission_user_data},
       {"simultaneous_clients", "concurrent joins and peer mapping",
        scenario_simultaneous_clients},
       {"flood_and_drain", "burst traffic and receive draining",

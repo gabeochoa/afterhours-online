@@ -184,8 +184,8 @@ connection info (and later an application hello) and accept, reject,
 or park the connection without forking `gns_impl.h`.
 
 Resolution (draft): `set_admission_policy` accepts, rejects, or parks
-on transport facts, on both backends (`admission_reject`/`_park`).
-Identity remains the handshake's.
+on transport facts, on both backends; a decision may carry a `std::any`
+to the server Connected event. Identity remains the handshake's.
 
 ### 10. Serialization strategy is not settled: hand codec or zpp::bits
 

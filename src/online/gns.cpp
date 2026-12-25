@@ -83,6 +83,12 @@ std::size_t GnsTransport::parked_admissions() const {
 void GnsTransport::retry_parked_admissions() {
   impl_->retry_parked_admissions();
 }
+std::any GnsTransport::peer_user_data(PeerId peer) const {
+  return impl_->peer_user_data(peer);
+}
+bool GnsTransport::set_peer_user_data(PeerId peer, std::any data) {
+  return impl_->set_peer_user_data(peer, std::move(data));
+}
 
 bool gns_backend_linked() { return true; }
 
