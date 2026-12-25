@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["gns-v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    name: core (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: &platforms
+          - {os: macos-latest, platform: macos-arm64, triplet: arm64-osx}
+          - {os: ubuntu-24.04, platform: linux-x64, triplet: x64-linux}
+          - {os: windows-2022, platform: windows-x64, triplet: x64-windows-static}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - &checkout {uses: actions/checkout@v4}
+      - &msvc {if: "runner.os == 'Windows'", uses: ilammy/msvc-dev-cmd@v1}
+      - name: Header-only core and local e2e
+        run: python3 scripts/run-tests.py
+        shell: bash
+
+  gns:
+    name: static GNS (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *platforms
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *msvc
+
+      # vcpkg: the only source with static deps on all three platforms.
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            vcpkg/installed
+            vcpkg/packages
+          key: vcpkg-${{ matrix.triplet }}-protobuf-openssl-v1
+
+      - name: Install static dependencies
+        shell: bash
+        run: |
+          if [ ! -e vcpkg/bootstrap-vcpkg.sh ]; then # cache has no .git
+            git clone --depth 1 https://github.com/microsoft/vcpkg.git vcpkg-tmp
+            mkdir -p vcpkg && cp -a vcpkg-tmp/. vcpkg/ && rm -rf vcpkg-tmp
+          fi
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=bat; exe=vcpkg.exe; else ext=sh; exe=vcpkg; fi
+          ./vcpkg/bootstrap-vcpkg.$ext -disableMetrics
+          ./vcpkg/$exe install protobuf openssl --triplet "${{ matrix.triplet }}"
+
+      - name: Build pinned GNS statically
+        shell: bash
+        env:
+          GNS_TOOLCHAIN_FILE: ${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
+          GNS_TRIPLET: ${{ matrix.triplet }}
+          GNS_DEPS_LIB: ${{ github.workspace }}/vcpkg/installed/${{ matrix.triplet }}/lib
+        run: sh scripts/build-gns.sh
+
+      - name: Test against the packaged archives
+        shell: bash
+        run: |
+          python3 scripts/run-tests.py --gns
+          BIN=build-tests/online-gns-test
+          [ -f "$BIN.exe" ] && BIN="$BIN.exe"
+          sh scripts/check-dynamic-deps.sh "$BIN"
+
+      - name: Package artifact
+        shell: bash
+        env:
+          GNS_PLATFORM: ${{ matrix.platform }}
+        run: sh scripts/package-gns.sh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gns-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  fresh-clone:
+    name: fresh clone (${{ matrix.platform }})
+    needs: gns
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *platforms
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *msvc
+      - uses: actions/download-artifact@v4
+        with:
+          name: gns-${{ matrix.platform }}
+          path: dist
+      - name: Fetch, verify, build, and run loopback
+        shell: bash
+        run: |
+          sh scripts/fetch-gns.sh --platform "${{ matrix.platform }}" \
+            --from-file "dist/afterhours-gns-${{ matrix.platform }}.tar.gz"
+          python3 scripts/run-tests.py --gns
+          BIN=build-tests/online-gns-test
+          [ -f "$BIN.exe" ] && BIN="$BIN.exe"
+          sh scripts/check-dynamic-deps.sh "$BIN"
+
+  release:
+    name: publish GNS release
+    if: startsWith(github.ref, 'refs/tags/gns-v')
+    needs: fresh-clone
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gns-*
+          path: dist
+          merge-multiple: true
+      - name: Collect checksums and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat dist/*.tar.gz.sha256 > dist/SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Static GNS $GITHUB_REF_NAME" \
+            --notes "Static GameNetworkingSockets v1.6.1 (LibV12) with static protobuf/Abseil/OpenSSL, per platform. Fetch with: sh scripts/fetch-gns.sh --tag $GITHUB_REF_NAME" \
+            dist/*.tar.gz dist/SHA256SUMS

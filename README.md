@@ -25,9 +25,12 @@ never compile or link it.
 - `src/online/gns.h` — public `GnsTransport` (no GNS headers leak through).
 - `src/online/gns_impl.h` — implementation, included by `gns.cpp` only.
 - `src/online/gns.cpp` — the one TU a game adds, plus the static library.
-- `scripts/build-gns.sh` — builds pinned GNS v1.6.1 (interface
-  `SteamNetworkingSockets012` / `SteamNetworkingSockets_LibV12()`) into
-  `vendor/gns/` in ~1–2 minutes. Idempotent; nothing rebuilds per game.
+- `scripts/fetch-gns.sh` — fetches a CI-built static artifact (GNS
+  v1.6.1 plus static protobuf/Abseil/OpenSSL) into `vendor/gns/`,
+  SHA256-verified. See `docs/distribution.md`.
+- `scripts/build-gns.sh` — what CI runs, and the local fallback: builds
+  pinned GNS v1.6.1 (interface `SteamNetworkingSockets012` /
+  `SteamNetworkingSockets_LibV12()`) into `vendor/gns/`.
 - `tests/online_gns_test.cpp` — server+client loopback over real UDP:
   connect, reliable/unreliable delivery, peer ids, channel mapping, drop.
 
@@ -35,10 +38,10 @@ Server allocates peer ids (`kServerPeer`, then `kFirstRemotePeer` up, cap
 4); a client's local id stays invalid until the game handshake calls
 `set_local_peer_id`. Channels map 1:1 to GNS send flags. For how the
 backend works inside (callback routing, poll order, close paths), see
-`docs/gns-internals.md`. Known dev-machine
-caveat: `libGameNetworkingSockets_s.a` is static, but Homebrew ships no
-static protobuf/Abseil, so local builds still link those as dylibs; the
-release pipeline should build protobuf statically too (see script header).
+`docs/gns-internals.md`. The CI artifacts carry the whole static dependency chain;
+`scripts/check-dynamic-deps.sh <binary>` proves a shipped game is not
+loading protobuf/Abseil/OpenSSL from the build machine. A local
+Homebrew build still has the old dylib caveat (see the script header).
 
 `pumpkin-beachball` (Slime Volleyball) is the first consumer. This is its
 own repository, vendored into that game as a submodule; keeping it
@@ -59,6 +62,13 @@ self-contained preserves the same public header surface either way.
 
 See `docs/e2e-testing.md` for the full layered strategy, every runner
 option, the setup/failure-mode playbook, and suggested CI tiers.
+
+## Tests, one command
+
+```sh
+python3 scripts/run-tests.py          # core + local e2e matrix
+python3 scripts/run-tests.py --gns    # plus real-UDP GNS loopback
+```
 
 ## Known gaps
 

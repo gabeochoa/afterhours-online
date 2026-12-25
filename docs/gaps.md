@@ -126,6 +126,12 @@ bookkeeping, not a universal snapshot type.
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
+Resolution (draft, pending first tag): CI builds static GNS + deps on
+macOS arm64, Linux x64, and Windows x64; fetch verifies SHA256, a
+fresh-clone job proves the consumer path, and `docs/distribution.md` has
+the table. No release tag yet; other arches are not built. Original
+evidence follows.
+
 `scripts/build-gns.sh` is the only acquisition path. It clones GNS
 `v1.6.1`, assumes CMake and Homebrew protobuf/Abseil/OpenSSL paths,
 and builds on the developer machine. There is no CI workflow, release
