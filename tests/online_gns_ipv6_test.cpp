@@ -1,4 +1,3 @@
-// Links like online_gns_test.cpp. Skips if ::1 cannot bind.
 #include "../src/online/gns.h"
 
 #include <algorithm>
@@ -94,7 +93,7 @@ bool run_until(GnsTransport &server, Seen &server_seen,
   return done();
 }
 
-} // namespace
+}
 
 int main() {
   if (!ipv6_loopback_usable()) {
