@@ -1,8 +1,5 @@
 #pragma once
 
-// ECS-free session seam. Building a native plugin on it is the owner
-// decision in docs/gaps.md item 5; schemas and ECS writes stay in the game.
-
 #include <algorithm>
 #include <cstddef>
 #include <map>
@@ -59,9 +56,7 @@ private:
   std::map<PeerId, Side> by_peer;
 };
 
-// Handler: on_connected(PeerId), on_packet(const Packet&), and
-// on_disconnected(PeerId, DisconnectReason, optional<Side>), called after
-// the side is freed. The transport is borrowed.
+// Handler on_connected/on_packet/on_disconnected, after side freed; borrowed transport.
 template <typename Side, typename Handler> class SessionDriver {
 public:
   SessionDriver(Transport &transport, std::vector<Side> sides, Handler &handler)
@@ -94,4 +89,4 @@ private:
   Handler &handler;
 };
 
-} // namespace afterhours::online
+}

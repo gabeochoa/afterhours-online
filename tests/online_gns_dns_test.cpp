@@ -1,4 +1,3 @@
-// Links like online_gns_test.cpp (gns.cpp plus vendor/gns).
 #include "../src/online/gns.h"
 
 #include <chrono>

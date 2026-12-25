@@ -1,7 +1,6 @@
 #pragma once
 
-// Synchronous OS resolution; only a backend TU should include socket
-// headers. Windows needs ws2_32. Literals never touch DNS.
+// Synchronous; Windows needs ws2_32; literals never touch DNS.
 
 #include <algorithm>
 #include <cstdint>
@@ -49,7 +48,7 @@ inline void ensure_winsock() {
 }
 #endif
 
-} // namespace detail
+}
 
 [[nodiscard]] inline ResolveResult
 resolve_host(std::string_view host_view, std::uint16_t port,
@@ -127,4 +126,4 @@ resolve_host(std::string_view host_view, std::uint16_t port,
   return {std::move(addresses), {}};
 }
 
-} // namespace afterhours::online
+}

@@ -38,7 +38,7 @@ private:
                       : nanoseconds{0}};
 }
 
-// No extrapolation; sampling prunes entries before the bracketing pair.
+// No extrapolation.
 // Lerp(a, b, t) should take non-lerped fields from b, the newer value.
 template <typename T> class SnapshotBuffer {
 public:
@@ -117,4 +117,4 @@ private:
   std::uint64_t stale = 0;
 };
 
-} // namespace afterhours::online
+}
