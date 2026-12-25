@@ -230,7 +230,9 @@ real client windows.
 corrupts real datagrams from a seed; `run_udp_proxy_e2e.py` checks both
 delivery and that drops happened, and `test_udp_fault_proxy.py` proves
 the faults. `online_soak_test.cpp` runs sequential matches (`--rounds`
-CI-sized, `--seconds` nightly). Neither replaces a second machine or NAT.
+CI-sized, `--seconds` nightly) and reports resident-memory slope after
+warmup (`--max-slope-mb-per-1000-rounds` gates, `--self-test` checks the
+arithmetic). Neither replaces a second machine or NAT.
 
 ## Suggested CI tiers
 
