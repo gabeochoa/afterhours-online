@@ -327,9 +327,9 @@ over Local and real GNS loopback, fault injection above the transport,
 and Pumpkin Beachball's multi-process game scenarios.
 
 Not covered: another physical machine, a real LAN or public internet
-path, NAT and firewall behavior, Windows/Linux artifacts, and Steam.
-Wire loss and soak have code (OG-12); an hours-long run still needs a
-scheduled nightly. Playbook: `docs/e2e-testing.md`.
+path, NAT, Windows/Linux artifacts, and Steam. Wire loss, firewall
+shapes, and soak have code; a real NAT/firewall and an hours-long run
+still need manual/nightly evidence. Playbook: `docs/e2e-testing.md`.
 
 ## Checked: not gaps
 

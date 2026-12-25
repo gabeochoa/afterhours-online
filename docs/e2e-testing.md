@@ -228,9 +228,11 @@ real client windows.
 
 `tools/udp_fault_proxy.py` drops, delays, jitters, duplicates, and
 corrupts real datagrams from a seed; `run_udp_proxy_e2e.py` checks both
-delivery and that drops happened, and `test_udp_fault_proxy.py` proves
-the faults. `online_soak_test.cpp` runs sequential matches (`--rounds`
-CI-sized, `--seconds` nightly). Neither replaces a second machine or NAT.
+delivery and that drops happened, `test_udp_fault_proxy.py` proves the
+faults, and `run_blocked_udp_e2e.py` runs four firewall shapes
+concurrently (GNS timeouts are ten seconds). `online_soak_test.cpp` runs
+sequential matches (`--rounds` CI-sized, `--seconds` nightly). Neither
+replaces a second machine or NAT.
 
 ## Suggested CI tiers
 
@@ -242,6 +244,7 @@ CI-sized, `--seconds` nightly). Neither replaces a second machine or NAT.
 | Windowed game | `online_e2e.py --windowed --scenario dedicated_windowed,listen_windowed` | Display-equipped runner or manual pre-release check; validates real rendering plus networking |
 | Full matrix | `online_e2e.py --all` | Nightly or pre-release; several minutes of real time |
 | Wire faults | `run_udp_proxy_e2e.py --binary <gns-proxy-test>` | Every change with a GNS build; loss below retransmission |
+| Blocked UDP | `run_blocked_udp_e2e.py --binary <gns-blocked-test>` | Every change with a GNS build; about twenty seconds, because GNS timeouts are real |
 | Soak | `online-soak-test --backend gns --seconds 3600` plus `online-e2e-gns-test --repeat 5 --fault-profile chaos` | Nightly; watch for new `FAIL`s and shrinking `XFAIL`s |
 
 If the GNS static library is absent, the fast tier still validates the full

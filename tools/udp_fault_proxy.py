@@ -30,6 +30,7 @@ class Direction:
         self.duplicated = 0
         self.corrupted = 0
         self.forwarded = 0
+        self.started = time.monotonic()
 
     @property
     def drop_rate(self) -> float:
@@ -38,7 +39,10 @@ class Direction:
 
     def transform(self, data: bytes) -> list[tuple[float, bytes]]:
         self.seen += 1
-        if self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
+        blocked = (self.args.block_after_seconds > 0 and
+                   time.monotonic() - self.started >=
+                   self.args.block_after_seconds)
+        if blocked or self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
             self.dropped += 1
             return []
         if data and self.rng.random() < self.args.corrupt_rate:
@@ -81,6 +85,8 @@ def main() -> int:
     parser.add_argument("--corrupt-rate", type=float, default=0.0)
     parser.add_argument("--latency-ms", type=float, default=0.0)
     parser.add_argument("--jitter-ms", type=float, default=0.0)
+    parser.add_argument("--block-after-seconds", type=float, default=0.0,
+                        help="then drop everything")
     parser.add_argument("--ready-file", default="")
     parser.add_argument("--stats-file", default="")
     args = parser.parse_args()
