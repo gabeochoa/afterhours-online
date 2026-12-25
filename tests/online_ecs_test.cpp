@@ -1,4 +1,3 @@
-// python3 tests/run_ecs_test.py --afterhours ~/w/afterhours
 #include "../src/online/ecs.h"
 #include "../src/online/local.h"
 
@@ -116,7 +115,7 @@ int main() {
       .queue(bytes_from("hi"), Channel::Unreliable);
   one.tick();
   two.tick();
-  server.tick(); // poll into inboxes, echo, send
+  server.tick();
   one.tick();
   two.tick();
   check(echo_ptr->heard.size() == 2, "the server game system heard both");

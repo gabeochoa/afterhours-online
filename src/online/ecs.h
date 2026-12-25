@@ -1,6 +1,5 @@
 #pragma once
 
-// The only header here that includes Afterhours (<afterhours/src/...>).
 // The transport is borrowed; installing starts no network.
 
 #include <cstddef>
@@ -82,7 +81,7 @@ Entity *find_peer(EntityCollection &collection,
   return entity ? *entity : nullptr;
 }
 
-} // namespace ecs_detail
+}
 
 template <typename Side = int>
 struct OnlinePollSystem : System<ProvidesOnlineSession<Side>> {
@@ -148,7 +147,6 @@ struct OnlinePollSystem : System<ProvidesOnlineSession<Side>> {
   EntityCollection &collection;
 };
 
-// PostUpdate: send queued outboxes, then reap peers who left.
 template <typename Side = int>
 struct OnlineSendSystem : System<ProvidesOnlineSession<Side>> {
   explicit OnlineSendSystem(EntityCollection &collection)
@@ -197,4 +195,4 @@ template <typename Side = int> struct OnlinePlugin {
   }
 };
 
-} // namespace afterhours::online
+}

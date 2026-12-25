@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run the ECS test against an Afterhours checkout.
-
-    python3 tests/run_ecs_test.py --afterhours ~/w/afterhours
-"""
+"""Run the ECS test: run_ecs_test.py --afterhours PATH."""
 
 import argparse
 import os
