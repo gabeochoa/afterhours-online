@@ -1,4 +1,4 @@
-// Links like online_gns_test.cpp. Stress with exact counts, not TSan.
+// Stress with exact counts, not TSan (GNS is uninstrumented).
 #include "../src/online/gns.h"
 
 #include <atomic>

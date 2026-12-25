@@ -497,7 +497,7 @@ static void scenario_lifecycle_connect_and_ids(TestContext &ctx, Driver &driver)
   }
 
   if (count >= driver.caps().max_clients)
-    return; // a lowered cap is capacity's scenario, not this one's
+    return;
   auto extra = driver.make_endpoint();
   ctx.require(driver.connect(*extra), "extra endpoint starts connect");
   if (driver.caps().client_id_on_connect) {

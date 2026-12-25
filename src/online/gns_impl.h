@@ -38,8 +38,7 @@
 
 namespace afterhours::online::detail {
 
-// One recursive, leaked lock: RunCallbacks can dispatch any endpoint,
-// registries are process-wide, and poll/policy calls reenter.
+// One recursive leaked lock; dispatch and registries are process-wide.
 inline std::recursive_mutex &gns_mutex() {
   static auto *mutex = new std::recursive_mutex();
   return *mutex;
@@ -132,8 +131,7 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
   return *registry;
 }
 
-// Windows lets a second UDP socket bind a held port; this registry
-// refuses it everywhere. Port 0 is unregistered: the OS choice is unreadable.
+// Windows binds held ports; registry refuses. Port 0 choice is unreadable.
 inline std::map<std::uint16_t, GnsImplBase *> &gns_bound_ports() {
   static auto *ports = new std::map<std::uint16_t, GnsImplBase *>();
   return *ports;

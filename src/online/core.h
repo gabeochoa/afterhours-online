@@ -77,8 +77,6 @@ struct Packet {
 
 using Event = std::variant<Connected, Disconnected, Packet>;
 
-// Transport facts only: the game has not spoken yet, so identity is
-// the handshake's job.
 struct AdmissionRequest {
   std::string remote_address; // numeric; empty in-process
   std::uint16_t remote_port = 0;
@@ -119,7 +117,7 @@ inline AdmissionDecision evaluate_admission(const AdmissionPolicy &policy,
     return AdmissionDecision::reject("admission policy failed");
   }
 }
-} // namespace detail
+}
 
 class Transport {
 public:
@@ -159,8 +157,7 @@ public:
   [[nodiscard]] virtual bool is_server() const = 0;
   [[nodiscard]] virtual bool is_open() const = 0;
 
-  // Park holds a connection unaccepted (no PeerId, no packets) until
-  // retry_parked_admissions() asks again.
+  // Parked: no PeerId/packets until retry_parked_admissions().
   virtual void set_admission_policy(AdmissionPolicy policy) {
     admission_policy = std::move(policy);
   }
