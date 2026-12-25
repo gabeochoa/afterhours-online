@@ -39,7 +39,14 @@
 
 namespace afterhours::online::detail {
 
+// One recursive leaked lock; dispatch and registries are process-wide.
+inline std::recursive_mutex &gns_mutex() {
+  static auto *mutex = new std::recursive_mutex();
+  return *mutex;
+}
+
 // Process-wide GNS state lives here, before the per-endpoint Impl below.
+// detail:: assumes gns_mutex() is held.
 // One process-wide GNS lifetime, refcounted across transports so a
 // loopback test can run a server and a client in the same process.
 inline int &gns_refcount() {
@@ -139,10 +146,6 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
 }
 
 // Windows binds held ports; registry refuses. Port 0 choice is unreadable.
-inline std::mutex &gns_bound_ports_mutex() {
-  static auto *mutex = new std::mutex();
-  return *mutex;
-}
 inline std::map<std::uint16_t, GnsImplBase *> &gns_bound_ports() {
   static auto *ports = new std::map<std::uint16_t, GnsImplBase *>();
   return *ports;
@@ -150,13 +153,11 @@ inline std::map<std::uint16_t, GnsImplBase *> &gns_bound_ports() {
 inline bool gns_reserve_port(std::uint16_t port, GnsImplBase *owner) {
   if (port == 0)
     return true;
-  std::lock_guard lock(gns_bound_ports_mutex());
   return gns_bound_ports().emplace(port, owner).second;
 }
 inline void gns_release_port(std::uint16_t port, GnsImplBase *owner) {
   if (port == 0)
     return;
-  std::lock_guard lock(gns_bound_ports_mutex());
   const auto it = gns_bound_ports().find(port);
   if (it != gns_bound_ports().end() && it->second == owner)
     gns_bound_ports().erase(it);
@@ -168,6 +169,7 @@ inline void gns_release_port(std::uint16_t port, GnsImplBase *owner) {
 // that owns its listen socket.
 inline void
 gns_status_callback(SteamNetConnectionStatusChangedCallback_t *info) {
+  std::lock_guard lock(gns_mutex());
   if (auto it = gns_conn_registry().find(info->m_hConn);
       it != gns_conn_registry().end()) {
     it->second->on_status_changed(info);
@@ -224,6 +226,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool listen(std::uint16_t port) {
+    std::lock_guard lock(detail::gns_mutex());
     if (open || max_peers == 0)
       return false;
     if (!detail::gns_reserve_port(port, this))
@@ -259,6 +262,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool connect(std::string_view host, std::uint16_t port) {
+    std::lock_guard lock(detail::gns_mutex());
     if (open || !detail::gns_acquire())
       return false;
     acquired = true;
@@ -286,6 +290,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   void close() {
+    std::lock_guard lock(detail::gns_mutex());
     if (!open && !acquired && bound_port == 0)
       return;
     detail::gns_release_port(bound_port, this);
@@ -332,6 +337,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool disconnect(PeerId peer) {
+    std::lock_guard lock(detail::gns_mutex());
     if (!open || iface == nullptr)
       return false;
     if (!server) {
@@ -359,6 +365,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool send(PeerId to, std::span<const std::byte> payload, Channel channel) {
+    std::lock_guard lock(detail::gns_mutex());
     if (!open || iface == nullptr)
       return false;
     HSteamNetConnection conn = k_HSteamNetConnection_Invalid;
@@ -379,6 +386,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool broadcast(std::span<const std::byte> payload, Channel channel) {
+    std::lock_guard lock(detail::gns_mutex());
     if (!server)
       return send(kServerPeer, payload, channel);
     bool sent = false;
@@ -395,6 +403,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   std::optional<ConnectionStats> connection_stats(PeerId peer) const {
+    std::lock_guard lock(detail::gns_mutex());
     if (!open || iface == nullptr)
       return std::nullopt;
     HSteamNetConnection conn = k_HSteamNetConnection_Invalid;
@@ -433,6 +442,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   // Order matters: callbacks first (lifecycle), messages second, then
   // return just the oldest queued Event. Callers loop until empty.
   std::optional<Event> poll() {
+    std::lock_guard lock(detail::gns_mutex());
     if (!open || iface == nullptr)
       return std::nullopt;
     iface->RunCallbacks();
@@ -510,6 +520,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   void retry_parked_admissions() {
+    std::lock_guard lock(detail::gns_mutex());
     if (!open || !server || iface == nullptr)
       return;
     std::vector<HSteamNetConnection> waiting;

@@ -38,12 +38,25 @@ std::optional<ConnectionStats>
 GnsTransport::connection_stats(PeerId peer) const {
   return impl_->connection_stats(peer);
 }
-PeerId GnsTransport::local_peer_id() const { return impl_->local_id; }
-bool GnsTransport::is_server() const { return impl_->server; }
-bool GnsTransport::is_open() const { return impl_->open; }
-void GnsTransport::set_local_peer_id(PeerId peer) { impl_->local_id = peer; }
+PeerId GnsTransport::local_peer_id() const {
+  std::lock_guard lock(detail::gns_mutex());
+  return impl_->local_id;
+}
+bool GnsTransport::is_server() const {
+  std::lock_guard lock(detail::gns_mutex());
+  return impl_->server;
+}
+bool GnsTransport::is_open() const {
+  std::lock_guard lock(detail::gns_mutex());
+  return impl_->open;
+}
+void GnsTransport::set_local_peer_id(PeerId peer) {
+  std::lock_guard lock(detail::gns_mutex());
+  impl_->local_id = peer;
+}
 
 std::vector<PeerId> GnsTransport::peers() const {
+  std::lock_guard lock(detail::gns_mutex());
   std::vector<PeerId> out;
   if (impl_->server) {
     for (const auto &[peer, conn] : impl_->peer_to_conn) {
@@ -56,12 +69,17 @@ std::vector<PeerId> GnsTransport::peers() const {
   return out;
 }
 
-std::size_t GnsTransport::max_peers() const { return impl_->max_peers; }
+std::size_t GnsTransport::max_peers() const {
+  std::lock_guard lock(detail::gns_mutex());
+  return impl_->max_peers;
+}
 
 void GnsTransport::set_admission_policy(AdmissionPolicy policy) {
+  std::lock_guard lock(detail::gns_mutex());
   impl_->admission_policy = std::move(policy);
 }
 std::size_t GnsTransport::parked_admissions() const {
+  std::lock_guard lock(detail::gns_mutex());
   return impl_->parked.size();
 }
 void GnsTransport::retry_parked_admissions() {

@@ -16,6 +16,8 @@
 //   set_local_peer_id() (see the Hello/Welcome handshake in the game).
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
+// - Any thread may call any method; destruction/poll order stay caller's.
+// An admission policy runs under the lock: keep it fast.
 
 #include <cstddef>
 #include <memory>

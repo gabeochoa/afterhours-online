@@ -179,6 +179,13 @@ Two consequences are easy to miss:
   flags on receipt expose only the reliable bit, so both unreliable
   flavors arrive labeled `Unreliable`.
 
+## Threads: one lock
+
+Every public method and the C callback take one backend-wide recursive
+lock. Per-endpoint locks would need a lock order across `RunCallbacks()`
+dispatch, registries, bound ports, and refcount, for parallelism a small
+game cannot spend. An admission policy runs under it, so keep it fast.
+
 ## Closing, without double events
 
 There are three different close paths:
