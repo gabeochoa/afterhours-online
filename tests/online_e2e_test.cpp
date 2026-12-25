@@ -62,6 +62,7 @@ struct Options {
   int timeout_ms = 5000;
   int poll_ms = 1;
   int clients = 2;
+  int max_peers = 4;
   int flood_count = 250;
   int payload_max = 65536;
   std::uint32_t seed = 0xA110u;
@@ -175,7 +176,7 @@ public:
 
   [[nodiscard]] BackendCaps caps() const override {
     BackendCaps caps;
-    caps.max_clients = 4;
+    caps.max_clients = static_cast<std::size_t>(options_.max_peers);
     return caps;
   }
 
@@ -183,7 +184,9 @@ public:
 
   std::unique_ptr<Transport> make_endpoint(FaultConfig faults = {}) override {
     return online_testing::maybe_wrap_faults(
-        std::make_unique<GnsTransport>(), faults);
+        std::make_unique<GnsTransport>(
+            static_cast<std::size_t>(options_.max_peers)),
+        faults);
   }
 
   bool listen(Transport &transport) override {
@@ -812,7 +815,8 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
-  constexpr std::size_t kClients = 4;
+  const std::size_t kClients =
+      std::min<std::size_t>(4, driver.caps().max_clients);
   for (std::size_t i = 0; i < kClients; ++i)
     (void)session.add_client();
   for (std::size_t i = 0; i < kClients; ++i)
@@ -1291,6 +1295,7 @@ inline void print_usage() {
       "\n"
       "Setup and timing:\n"
       "  --clients=N                    Default clients for generic scenarios\n"
+      "  --max-peers=N                  GNS server capacity (default 4)\n"
       "  --host=127.0.0.1               Socket host/address\n"
       "  --port-base=28100              First GNS port to scan\n"
       "  --timeout-ms=5000              Per-wait timeout\n"
@@ -1357,6 +1362,7 @@ inline Options parse_options(int argc, char **argv) {
     else if (arg == "timeout-ms") options.timeout_ms = parse_int(value(), arg);
     else if (arg == "poll-ms") options.poll_ms = parse_int(value(), arg);
     else if (arg == "clients") options.clients = parse_int(value(), arg);
+    else if (arg == "max-peers") options.max_peers = parse_int(value(), arg);
     else if (arg == "flood-count") options.flood_count = parse_int(value(), arg);
     else if (arg == "payload-max") options.payload_max = parse_int(value(), arg);
     else if (arg == "seed") {
@@ -1404,7 +1410,7 @@ inline Options parse_options(int argc, char **argv) {
   }
 
   if (options.repeat < 1 || options.timeout_ms < 1 || options.poll_ms < 0 ||
-      options.clients < 1 || options.flood_count < 1 || options.payload_max < 0)
+      options.clients < 1 || options.max_peers < 1 || options.flood_count < 1 || options.payload_max < 0)
     throw std::invalid_argument("numeric options are out of range");
   return options;
 }

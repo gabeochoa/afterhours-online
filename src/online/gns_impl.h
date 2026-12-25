@@ -162,7 +162,10 @@ namespace afterhours::online {
 // One endpoint. Whichever of listen()/connect() succeeds fixes its role;
 // the unused role's native handles stay invalid.
 struct GnsTransport::Impl final : detail::GnsImplBase {
-  static constexpr std::size_t kMaxPeers = 4;
+  explicit Impl(std::size_t max_peers = kDefaultMaxPeers)
+      : max_peers(max_peers) {}
+
+  std::size_t max_peers;
 
   ISteamNetworkingSockets *iface = nullptr;
   bool acquired = false;
@@ -191,7 +194,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool listen(std::uint16_t port) {
-    if (open || !detail::gns_acquire())
+    if (open || max_peers == 0 || !detail::gns_acquire())
       return false;
     acquired = true;
     iface = detail::gns_iface();
@@ -447,7 +450,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     case k_ESteamNetworkingConnectionState_Connecting: {
       if (!server)
         break;
-      if (conn_to_peer.size() >= kMaxPeers) {
+      if (conn_to_peer.size() >= max_peers) {
         iface->CloseConnection(info->m_hConn, detail::kEndReasonCapacity,
                                "server full", false);
         break;
