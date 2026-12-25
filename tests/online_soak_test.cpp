@@ -1,4 +1,3 @@
-// online-soak-test [--backend local|gns] [--rounds N] [--seconds S]
 // GNS with -DONLINE_SOAK_WITH_GNS.
 #include "../src/online/local.h"
 #ifdef ONLINE_SOAK_WITH_GNS
@@ -50,7 +49,7 @@ bool pump_until(const std::vector<Transport *> &transports,
   return done();
 }
 
-} // namespace
+}
 
 int main(int argc, char *argv[]) {
   Options options;
