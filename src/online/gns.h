@@ -10,16 +10,13 @@
 //
 // Semantics match LocalTransport where the wire allows it:
 // - listen() puts the endpoint in server mode (local id kServerPeer);
-//   accepted clients get server-allocated ids from kFirstRemotePeer,
-//   up to the endpoint's max_peers (default 4).
+//   accepted clients get server-allocated ids from kFirstRemotePeer.
 // - connect() makes a client whose local id stays kInvalidPeer until
 //   the game protocol learns its assigned id and calls
 //   set_local_peer_id() (see the Hello/Welcome handshake in the game).
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
-//
-// Every method may be called from any thread. Destruction and event
-// order between two threads polling one endpoint stay the caller's.
+// - Any thread may call any method; destruction/poll order stay caller's.
 // An admission policy runs under the lock: keep it fast.
 
 #include <cstddef>

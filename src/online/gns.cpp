@@ -4,9 +4,7 @@
 // GameNetworkingSockets_s (see scripts/build-gns.sh). Games that never
 // compile this file have no GNS include or link dependency at all.
 //
-// This TU alone defines STEAMNETWORKINGSOCKETS_STANDALONELIB and brings
-// the standalone bootstrap, so a future steam.cpp can reuse the same
-// implementation with the SteamAPI accessor and no macro collisions.
+// This TU alone defines STANDALONELIB and the standalone bootstrap.
 
 #define STEAMNETWORKINGSOCKETS_STANDALONELIB
 #include "gns_bootstrap_standalone.h"

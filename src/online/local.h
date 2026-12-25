@@ -31,10 +31,10 @@ struct LocalHub {
 
   mutable std::mutex mutex;
   std::map<PeerId, std::shared_ptr<Inbox>> inboxes;
-  std::map<PeerId, Parked> parked; // not in inboxes
+  std::map<PeerId, Parked> parked;
   AdmissionPolicy admission_policy;
-  std::size_t max_peers = 0; // the listening endpoint's; 0 is uncapped
-  std::map<PeerId, std::any> user_data; // the server's, by connected peer
+  std::size_t max_peers = 0;
+  std::map<PeerId, std::any> user_data;
   std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
   bool has_server = false;
@@ -86,9 +86,9 @@ public:
     {
       std::lock_guard lock(hub_->mutex);
       if (!hub_->has_server)
-        return false; // the server left while its policy was thinking
+        return false;
       if (decision.kind == AdmissionDecision::Kind::Accept && full_locked())
-        return false; // somebody else took the last slot meanwhile
+        return false;
       assigned = hub_->next_peer_id++;
       inbox = std::make_shared<LocalHub::Inbox>();
       if (decision.kind == AdmissionDecision::Kind::Park)
@@ -141,7 +141,7 @@ public:
       {
         std::lock_guard lock(hub_->mutex);
         if (!hub_->parked.erase(peer))
-          continue; // they gave up while the policy was thinking
+          continue;
         if (decision.kind == AdmissionDecision::Kind::Accept && full_locked())
           decision = AdmissionDecision::reject("server full");
         if (decision.kind == AdmissionDecision::Kind::Accept) {
@@ -252,7 +252,6 @@ public:
     if (!open_ || to == kInvalidPeer || to == local_id_)
       return false;
     {
-      // Parked or dropped endpoints are not in the hub.
       std::lock_guard lock(hub_->mutex);
       if (!hub_->inboxes.contains(local_id_))
         return false;

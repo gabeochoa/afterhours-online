@@ -497,7 +497,7 @@ static void scenario_lifecycle_connect_and_ids(TestContext &ctx, Driver &driver)
   }
 
   if (count >= driver.caps().max_clients)
-    return; // a lowered cap is capacity's scenario, not this one's
+    return;
   auto extra = driver.make_endpoint();
   ctx.require(driver.connect(*extra), "extra endpoint starts connect");
   if (driver.caps().client_id_on_connect) {
@@ -923,7 +923,6 @@ static void scenario_admission_user_data(TestContext &ctx, Driver &driver) {
     ++requests;
     if (requests == 1)
       return AdmissionDecision::accept(std::string("spectator-slot-3"));
-    // Parked with data, then accepted without any: the held data wins.
     return hold ? AdmissionDecision::park("loading",
                                           std::string("held-slot"))
                 : AdmissionDecision::accept();
