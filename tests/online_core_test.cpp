@@ -213,12 +213,61 @@ static void test_testing_fault_transport() {
          "corrupted sequence packet is rejected");
 }
 
+static void test_local_capacity() {
+  {
+    auto hub = std::make_shared<LocalHub>();
+    LocalTransport server(hub);
+    expect(server.listen(7777), "uncapped server listens");
+    std::vector<std::unique_ptr<LocalTransport>> clients;
+    for (int i = 0; i < 9; ++i) {
+      clients.push_back(std::make_unique<LocalTransport>(hub));
+      expect(clients.back()->connect("local", 7777),
+             "ninth in-process client still connects by default");
+    }
+  }
+  {
+    auto hub = std::make_shared<LocalHub>();
+    LocalTransport server(hub, 1);
+    int asked = 0;
+    bool park_next = false;
+    server.set_admission_policy([&](const AdmissionRequest &request) {
+      ++asked;
+      expect(request.max_peers == 1, "the policy is told the cap");
+      return park_next ? AdmissionDecision::park()
+                       : AdmissionDecision::accept();
+    });
+    expect(server.listen(7777), "capped server listens");
+    LocalTransport parked(hub);
+    park_next = true;
+    expect(parked.connect("local", 7777), "a client can be parked");
+    park_next = false;
+    LocalTransport seated(hub);
+    expect(seated.connect("local", 7777),
+           "parked does not count against capacity");
+    LocalTransport extra(hub);
+    const int asked_before = asked;
+    expect(!extra.connect("local", 7777), "a full server refuses");
+    expect(asked == asked_before,
+           "and does not ask a policy about a connection with no room");
+    server.retry_parked_admissions();
+    auto event = parked.poll();
+    const auto *gone =
+        event ? std::get_if<Disconnected>(&*event) : nullptr;
+    expect(gone && gone->reason == DisconnectReason::Rejected,
+           "a parked accept into a full server is a capacity refusal");
+    seated.close();
+    LocalTransport next(hub);
+    expect(next.connect("local", 7777), "a freed slot can be taken");
+  }
+}
+
 int main() {
   test_codec();
   test_local_transport();
   test_local_disconnect_peer();
   test_testing_sequence_envelope();
   test_testing_fault_transport();
+  test_local_capacity();
   expect(protocol_hash("slime-v1") == protocol_hash("slime-v1"),
          "protocol hash stable");
   expect(protocol_hash("slime-v1") != protocol_hash("slime-v2"),
