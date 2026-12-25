@@ -224,7 +224,6 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     connect_error.clear();
     if (open)
       return false;
-    // Resolve first: a bad name should not initialise GNS.
     const ResolveResult resolved = resolve_host(host, port, address_policy);
     if (!resolved.ok()) {
       connect_error = resolved.error;
@@ -237,8 +236,7 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     acquired = true;
     iface = detail::gns_iface();
 
-    // First address GNS accepts wins; async failure is a Disconnected
-    // event, not a retry of the next address.
+    // Async failure is Disconnected, not a retry of the next address.
     SteamNetworkingConfigValue_t opt = callback_opt();
     for (const ResolvedAddress &address : resolved.addresses) {
       const std::string target =

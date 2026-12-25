@@ -1,5 +1,3 @@
-// clang++ -std=c++23 -Wall -Wextra -Wpedantic -Werror
-// tests/online_resolve_test.cpp
 #include "../src/online/resolve.h"
 
 #include <cstdio>

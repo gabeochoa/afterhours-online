@@ -1,7 +1,6 @@
 #pragma once
 
-// parse_endpoint validates syntax only; resolve.h resolves names in
-// the backend.
+// Syntax only; resolve.h resolves names in the backend.
 
 #include <algorithm>
 #include <charconv>
@@ -23,7 +22,6 @@ struct Endpoint {
   bool ipv6_literal = false;
 };
 
-// PreferIPv4 by default: LAN hosting and port forwards are IPv4.
 enum class AddressFamilyPolicy {
   PreferIPv4,
   PreferIPv6,
@@ -62,7 +60,7 @@ inline bool ipv6_char_ok(char c) {
   return (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') ||
          (c >= '0' && c <= '9') || c == ':' || c == '.' || c == '%';
 }
-} // namespace detail
+}
 
 // "host", "host:port", "[ipv6]", or "[ipv6]:port".
 [[nodiscard]] inline std::optional<Endpoint>
@@ -89,7 +87,7 @@ parse_endpoint(std::string_view text, std::uint16_t default_port) {
   } else if (const auto colon = text.rfind(':');
              colon != std::string_view::npos) {
     if (text.find(':') != colon)
-      return std::nullopt; // unbracketed IPv6: reject, don't guess
+      return std::nullopt; // unbracketed IPv6
     host = detail::trim(text.substr(0, colon));
     port_text = text.substr(colon + 1);
   }
@@ -178,7 +176,6 @@ private:
   bool welcome_received = false;
 };
 
-// RTT is 75/25 smoothed; the first Pong for a sequence wins.
 class RttTracker {
 public:
   using Clock = std::chrono::steady_clock;
@@ -232,7 +229,6 @@ private:
   std::map<PeerId, PeerState> peers;
 };
 
-// A press stays latched until a tick consumes it.
 class EdgeLatch {
 public:
   void latch(bool pressed) { latched = latched || pressed; }
@@ -243,4 +239,4 @@ private:
   bool latched = false;
 };
 
-} // namespace afterhours::online
+}
