@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -117,4 +119,75 @@ private:
   std::uint64_t stale = 0;
 };
 
+// Tick gaps accounted; rises fast, falls slowly.
+class AdaptiveInterpolationDelay {
+public:
+  using Clock = std::chrono::steady_clock;
+  using TimePoint = Clock::time_point;
+
+  explicit AdaptiveInterpolationDelay(double hz = 20.0,
+                                      std::uint64_t min_ticks = 2,
+                                      std::uint64_t max_ticks = 16)
+      : period(hz > 0 ? 1.0 / hz : 0.05), min_ticks(min_ticks),
+        max_ticks(std::max(min_ticks, max_ticks)),
+        delay_seconds(static_cast<double>(min_ticks) * period) {}
+
+  bool observe(std::uint64_t tick, TimePoint now) {
+    if (!last) {
+      last = {{tick, now}};
+      return true;
+    }
+    if (tick <= last->first)
+      return false;
+    const double deviation =
+        std::fabs(std::chrono::duration<double>(now - last->second).count() -
+                  static_cast<double>(tick - last->first) * period);
+    last = {{tick, now}};
+    jitter_seconds = samples
+                         ? jitter_seconds + (deviation - jitter_seconds) * 0.2
+                         : deviation;
+    ++samples;
+    const double min = static_cast<double>(min_ticks) * period;
+    const double target = std::clamp(min + 2.0 * jitter_seconds, min,
+                                     static_cast<double>(max_ticks) * period);
+    delay_seconds +=
+        (target - delay_seconds) * (target > delay_seconds ? 0.5 : 0.05);
+    if (std::fabs(target - delay_seconds) < 0.01 * period)
+      delay_seconds = target; // else ceil keeps an extra tick forever
+    return true;
+  }
+  bool observe(std::uint64_t tick) { return observe(tick, Clock::now()); }
+
+  [[nodiscard]] std::uint64_t delay_ticks() const {
+    return std::clamp(
+        static_cast<std::uint64_t>(std::ceil(delay_seconds / period - 1e-9)),
+        min_ticks, max_ticks);
+  }
+  [[nodiscard]] std::chrono::nanoseconds delay() const {
+    return ns(delay_seconds);
+  }
+  [[nodiscard]] std::chrono::nanoseconds jitter() const {
+    return ns(jitter_seconds);
+  }
+  [[nodiscard]] std::uint64_t sample_count() const { return samples; }
+  void reset() {
+    last.reset();
+    jitter_seconds = 0.0;
+    samples = 0;
+    delay_seconds = static_cast<double>(min_ticks) * period;
+  }
+
+private:
+  static std::chrono::nanoseconds ns(double seconds) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::duration<double>(seconds));
+  }
+  double period;
+  std::uint64_t min_ticks;
+  std::uint64_t max_ticks;
+  double delay_seconds;
+  std::optional<std::pair<std::uint64_t, TimePoint>> last;
+  double jitter_seconds = 0.0;
+  std::uint64_t samples = 0;
+};
 }

@@ -5,6 +5,7 @@
 #include "codec.h"
 #include "core.h"
 #include "endpoint.h"
+#include "input_ack.h"
 #include "local.h"
 #include "serialize.h"
 #include "session.h"

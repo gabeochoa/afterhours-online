@@ -130,8 +130,11 @@ bookkeeping, not a universal snapshot type.
 
 Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
 `codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
-timing/buffer half. Still open: adaptive interpolation delay, input
-acknowledgement beyond the edge latch, and DNS resolution (item 4).
+timing/buffer half. Still open: DNS resolution (item 4).
+
+Update (draft): `AdaptiveInterpolationDelay` and `input_ack.h`
+(`InputHistory<T>`, `InputReceiver`) close this residue; prediction
+stays in the game.
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
