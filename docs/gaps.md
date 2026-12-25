@@ -95,6 +95,9 @@ OS with an `AddressFamilyPolicy`; GNS reports `last_connect_error()`.
 An accepted-but-unreachable address is a Disconnected event, not a
 retry.
 
+`tests/online_gns_ipv6_test.cpp` proves `[::]` dual-stack on macOS
+(skips without `::1`). Not proven: global IPv6, another machine, Windows.
+
 ### 5. The ECS layer from the original plan is absent
 
 The core deliberately has no ECS dependency. That part works: a game
