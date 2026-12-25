@@ -1,6 +1,4 @@
-// online-soak-test [--backend local|gns] [--rounds N] [--seconds S]
-//   [--max-slope-mb-per-1000-rounds X] [--self-test]
-// GNS with -DONLINE_SOAK_WITH_GNS. Slope is report-only unless gated.
+// GNS with -DONLINE_SOAK_WITH_GNS.
 #include "../src/online/local.h"
 #ifdef ONLINE_SOAK_WITH_GNS
 #include "../src/online/gns.h"
@@ -136,7 +134,7 @@ bool pump_until(const std::vector<Transport *> &transports,
   return done();
 }
 
-} // namespace
+}
 
 int main(int argc, char *argv[]) {
   Options options;

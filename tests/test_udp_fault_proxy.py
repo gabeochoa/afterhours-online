@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Proxy faults against a plain UDP echo server."""
-
 import json
 import socket
 import subprocess

@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""UDP fault proxy: seeded loss/delay/jitter/dup/corruption, stats on exit.
-
-    python3 tools/udp_fault_proxy.py --target 127.0.0.1:7777 --drop-rate 0.15
-"""
+"""Seeded UDP fault proxy; --target host:port required."""
 
 import argparse
 import heapq

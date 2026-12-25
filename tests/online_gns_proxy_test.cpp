@@ -1,4 +1,3 @@
-// Run through tests/run_udp_proxy_e2e.py; links like online_gns_test.cpp.
 #include "../src/online/gns.h"
 
 #include <chrono>
