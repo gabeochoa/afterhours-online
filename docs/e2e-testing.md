@@ -224,6 +224,14 @@ menu-driven headless match (real Online menu, typed join target, character
 ready-up) and, under `--windowed`, dedicated and listen-host matches in two
 real client windows.
 
+## Below the transport, and for a long time
+
+`tools/udp_fault_proxy.py` drops, delays, jitters, duplicates, and
+corrupts real datagrams from a seed; `run_udp_proxy_e2e.py` checks both
+delivery and that drops happened, and `test_udp_fault_proxy.py` proves
+the faults. `online_soak_test.cpp` runs sequential matches (`--rounds`
+CI-sized, `--seconds` nightly). Neither replaces a second machine or NAT.
+
 ## Suggested CI tiers
 
 | Tier | Command | When |
@@ -233,7 +241,8 @@ real client windows.
 | Game smoke | `online_e2e.py` (default scenarios) | Every change touching netcode or the game protocol |
 | Windowed game | `online_e2e.py --windowed --scenario dedicated_windowed,listen_windowed` | Display-equipped runner or manual pre-release check; validates real rendering plus networking |
 | Full matrix | `online_e2e.py --all` | Nightly or pre-release; several minutes of real time |
-| Soak | `online-e2e-gns-test --repeat 5 --fault-profile chaos` | Nightly; watch for new `FAIL`s and shrinking `XFAIL`s |
+| Wire faults | `run_udp_proxy_e2e.py --binary <gns-proxy-test>` | Every change with a GNS build; loss below retransmission |
+| Soak | `online-soak-test --backend gns --seconds 3600` plus `online-e2e-gns-test --repeat 5 --fault-profile chaos` | Nightly; watch for new `FAIL`s and shrinking `XFAIL`s |
 
 If the GNS static library is absent, the fast tier still validates the full
 scenario logic against `LocalTransport`; only the wire itself is unproven.
