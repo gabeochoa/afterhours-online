@@ -146,10 +146,6 @@ inline std::map<HSteamNetConnection, GnsImplBase *> &gns_conn_registry() {
 }
 
 // Windows binds held ports; registry refuses. Port 0 choice is unreadable.
-inline std::mutex &gns_bound_ports_mutex() {
-  static auto *mutex = new std::mutex();
-  return *mutex;
-}
 inline std::map<std::uint16_t, GnsImplBase *> &gns_bound_ports() {
   static auto *ports = new std::map<std::uint16_t, GnsImplBase *>();
   return *ports;
