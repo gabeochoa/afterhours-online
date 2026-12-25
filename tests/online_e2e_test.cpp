@@ -130,7 +130,6 @@ public:
   virtual bool listen(Transport &transport) = 0;
   virtual bool connect(Transport &transport) = 0;
   virtual std::uint16_t unused_port() = 0;
-  // False when the backend has no cap.
   virtual bool set_max_clients(std::size_t) { return false; }
 };
 
