@@ -109,7 +109,9 @@ inline constexpr int kEndReasonCapacity = 1001;
 inline constexpr int kEndReasonAdmission = 1002;
 
 inline DisconnectReason map_end_reason(int code, bool problem_locally) {
-  if (code == kEndReasonCapacity || code == kEndReasonAdmission)
+  if (code == kEndReasonCapacity)
+    return DisconnectReason::ServerFull;
+  if (code == kEndReasonAdmission)
     return DisconnectReason::Rejected;
   if (code == k_ESteamNetConnectionEnd_Remote_Timeout ||
       code == k_ESteamNetConnectionEnd_Misc_Timeout)
@@ -532,11 +534,17 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
         continue;
       AdmissionRequest request = it->second;
       request.connected_peers = conn_to_peer.size();
+      request.parked_peers = parked.size();
+      const AdmissionPolicy policy = admission_policy;
       const AdmissionDecision decision =
-          detail::evaluate_admission(admission_policy, request);
-      if (decision.kind == AdmissionDecision::Kind::Park)
+          detail::evaluate_admission(policy, request);
+      // The policy is game code. It may have closed this endpoint or
+      // replaced itself; nothing found before it ran can be trusted.
+      if (!open || !server || iface == nullptr)
+        return;
+      if (decision.kind == AdmissionDecision::Kind::Park ||
+          parked.erase(conn) == 0)
         continue;
-      parked.erase(it);
       if (decision.kind == AdmissionDecision::Kind::Reject) {
         refuse_connection(conn, detail::kEndReasonAdmission, decision.reason);
       } else if (conn_to_peer.size() >= max_peers) {
@@ -570,9 +578,13 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
       request.remote_port = info->m_info.m_addrRemote.m_port;
       request.listen_port = bound_port;
       request.connected_peers = conn_to_peer.size();
+      request.parked_peers = parked.size();
       request.max_peers = max_peers;
+      const AdmissionPolicy policy = admission_policy;
       const AdmissionDecision decision =
-          detail::evaluate_admission(admission_policy, request);
+          detail::evaluate_admission(policy, request);
+      if (!open || !server || iface == nullptr)
+        break; // the policy closed the endpoint it was asked about
       if (decision.kind == AdmissionDecision::Kind::Reject) {
         refuse_connection(info->m_hConn, detail::kEndReasonAdmission,
                           decision.reason);
@@ -597,8 +609,11 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     }
     case k_ESteamNetworkingConnectionState_ClosedByPeer:
     case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
-      std::fprintf(stderr, "[gns] connection ended: reason %d: %s\n",
-                   info->m_info.m_eEndReason, info->m_info.m_szEndDebug);
+      // A reliable Bye sent before the drop is already in the receive
+      // queue. Drain it now, while the maps still name its sender:
+      // poll() runs callbacks first, so a client that was not polling
+      // would otherwise be told "closed" and never see why.
+      drain_messages();
       detail::gns_conn_registry().erase(info->m_hConn);
       parked.erase(info->m_hConn);
       const DisconnectReason reason = detail::map_end_reason(
