@@ -332,7 +332,8 @@ revisit separating lifetime/registry state from endpoint logic then.
 
 - NAT hole punching, relay, room codes, and rendezvous.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
-- Rollback/lockstep. The demonstrated model is authoritative snapshots.
+- Rollback/lockstep bookkeeping exists (`rollback.h`, toy-tested).
+  No consumer is deterministic yet; that promise is the hard half.
 - More than the GNS backend's current four remote peers.
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.

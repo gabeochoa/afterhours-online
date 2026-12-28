@@ -80,6 +80,8 @@ def main() -> int:
     compile_and_run("online-core-test", ["tests/online_core_test.cpp"], out)
     compile_and_run("online-adaptive-ack-test",
                     ["tests/online_adaptive_ack_test.cpp"], out)
+    compile_and_run("online-rollback-test",
+                    ["tests/online_rollback_test.cpp"], out)
     compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"], out,
                     args=["--backend=local"])
     if options.gns or options.gns_smoke:
