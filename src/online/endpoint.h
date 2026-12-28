@@ -102,6 +102,8 @@ parse_endpoint(std::string_view text, std::uint16_t default_port) {
 connect_failure_status(DisconnectReason reason, bool hello_sent) {
   switch (reason) {
   case DisconnectReason::Rejected:
+    return "Connect failed: server refused the connection";
+  case DisconnectReason::ServerFull:
     return "Connect failed: server full";
   case DisconnectReason::Unreachable:
     return "Connect failed: server unreachable";

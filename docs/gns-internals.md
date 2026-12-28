@@ -122,8 +122,14 @@ to `Impl::on_status_changed`, which either:
 - closes it with the capacity end reason when `max_peers` are mapped
   (four by default; zero is refused at `listen()`);
 - closes it if `AcceptConnection` or poll-group assignment fails; or
-- accepts it, allocates the next `PeerId`, records both handle maps,
-  and registers the connection handle for later callbacks.
+- asks the admission policy, if any, on transport facts only
+  (address, ports, connected and parked counts): reject closes with
+  the admission end reason, park registers the connection without a
+  `PeerId` or poll group until `retry_parked_admissions()`, and accept
+  allocates the next `PeerId`, records both handle maps, and registers
+  the connection handle for later callbacks. Capacity is checked
+  first, so a policy cannot overfill the server, and a throwing policy
+  rejects rather than unwinding through the C callback.
 
 Accepting is not the same as reporting `Connected`. The portable
 `Connected` event is queued only when GNS later reports the
@@ -208,12 +214,12 @@ fields. It is a query, not an event. Note that GNS clears its
 max-jitter high-water mark when status is fetched.
 
 Disconnect reasons are mapped in `detail::map_end_reason` from GNS's
-numeric ranges: this backend's capacity code becomes `Rejected`,
+numeric ranges: this backend's capacity code becomes `ServerFull` and its
+admission code `Rejected`,
 timeouts become `Unreachable`, local ranges become `LocalProblem`,
 and application/remote closes become `ClosedByPeer`. The native debug
-string is still printed to stderr in the callback and is not part of
-the portable event; see item 3 follow-up in `docs/gaps.md` if that
-ever needs to change.
+string is not part of the portable event; words for a person belong
+in the handshake's Bye.
 
 ## Reading order for a change
 

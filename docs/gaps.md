@@ -203,7 +203,7 @@ missing extension point: a consumer callback could inspect native
 connection info (and later an application hello) and accept, reject,
 or park the connection without forking `gns_impl.h`.
 
-Resolution (draft): `set_admission_policy` accepts, rejects, or parks
+Resolution: `set_admission_policy` accepts, rejects, or parks
 on transport facts, on both backends (`admission_reject`/`_park`).
 Identity remains the handshake's.
 
