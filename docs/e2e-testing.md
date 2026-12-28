@@ -117,7 +117,8 @@ harness is the place to add it.
   by default; `--strict-gaps` makes it red. This keeps gaps visible in every
   CI log without either hiding them or blocking unrelated work.
 
-There are currently no `XFAIL`s on GNS. The two former early-close gaps
+The one GNS `XFAIL` is Windows binding a held UDP port (OG-16), found
+by running this matrix there. The two former early-close gaps
 (`connect_without_server` and `capacity_and_extra_client`) closed on
 2026-11-05: a client connection that ends before `Connected` now queues
 exactly one terminal `Disconnected` event. GNS's unreachable-endpoint
