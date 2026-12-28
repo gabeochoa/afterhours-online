@@ -76,12 +76,11 @@ destroyed during another translation unit's static destruction at
 process exit; function-local static maps could already be dead by
 then. Leaking two empty-by-exit maps is the deliberate tradeoff.
 
-Today acquisition is standalone-specific: `gns_acquire()` itself calls
-`GameNetworkingSockets_Init`, `SteamNetworkingSockets_LibV12()`,
-utils, and `GameNetworkingSockets_Kill()`. A future Steam TU cannot
-reuse that function as-is. That bootstrap split is item 8 in
-`docs/gaps.md`; the connection logic after acquisition is the shared
-part.
+Acquisition is the backend TU's: `networking_bootstrap.h` declares the
+two functions it defines, `gns_bootstrap_standalone.h` is the only file
+naming standalone init or the LibV12 accessor, and the impl includes
+interface headers only. The fake-bootstrap test links with no GNS
+archive, so hardcoding the standalone path again stops it linking.
 
 ## Why there is a global callback and registries
 

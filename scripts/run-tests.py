@@ -105,6 +105,9 @@ def main() -> int:
         compile_and_run("online-gns-bye-test",
                         ["tests/online_gns_bye_test.cpp", "src/online/gns.cpp"],
                         out, gns=True)
+        compile_and_run("gns-fake-bootstrap-test",
+                        ["tests/gns_fake_bootstrap_test.cpp"], out,
+                        gns=True, link_gns=False)
         compile_and_run("online-gns-thread-test",
                         ["tests/online_gns_thread_test.cpp",
                          "src/online/gns.cpp"], out, gns=True)
