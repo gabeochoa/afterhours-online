@@ -812,11 +812,11 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
   for (const auto &recorded : session.log()) {
     if (recorded.endpoint == endpoint_name(extra)) {
       if (const auto *d = std::get_if<Disconnected>(&recorded.event))
-        rejected_reason = d->reason == DisconnectReason::Rejected;
+        rejected_reason = d->reason == DisconnectReason::ServerFull;
     }
   }
   ctx.expect(rejected_reason,
-             "capacity disconnect carries the Rejected reason");
+             "capacity disconnect carries ServerFull, not a policy refusal");
   ctx.require(send_text(session.client(0), kServerPeer, "capacity-survivor"),
               "accepted client still sends after rejection");
   ctx.expect(wait_for_packet(session, "server", "capacity-survivor").has_value(),

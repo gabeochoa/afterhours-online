@@ -108,6 +108,16 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
+Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
+`SessionDriver`) the optional adapter builds on.
+
+Update: `handshake.h` adds `HandshakeServer<Side, Hello>` over the
+session's PeerBook.
+
+Resolution: `ecs.h` builds the plugin on the seam, the only header
+that includes Afterhours. No consumer has adopted it yet; CI runs it
+against the pinned Afterhours revision in `docs/distribution.md`.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
@@ -124,7 +134,21 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+`codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
+timing/buffer half. Still open: DNS resolution (item 4).
+
+Update: `AdaptiveInterpolationDelay` and `input_ack.h`
+(`InputHistory<T>`, `InputReceiver`) close this residue; prediction
+stays in the game.
+
 ### 7. Distribution is still a local macOS/Homebrew build
+
+Resolution (pending first tag): CI builds static GNS + deps on
+macOS arm64, Linux x64, and Windows x64; fetch verifies SHA256, a
+fresh-clone job proves the consumer path, and `docs/distribution.md` has
+the table. No release tag yet; other arches are not built. Original
+evidence follows.
 
 `scripts/build-gns.sh` is the only acquisition path. It clones GNS
 `v1.6.1`, assumes CMake and Homebrew protobuf/Abseil/OpenSSL paths,
@@ -165,7 +189,7 @@ Split acquisition/lifetime from connection logic before adding
 and accessor selection. Add an SDK-gated or fake-interface compile
 check so the seam cannot silently hardcode the standalone path again.
 
-Resolution (draft, bootstrap only): `networking_bootstrap.h` is the
+Resolution (bootstrap only): `networking_bootstrap.h` is the
 seam; the fake-bootstrap test links with no GNS archive. Steamworks
 remains future scope.
 
@@ -183,7 +207,7 @@ missing extension point: a consumer callback could inspect native
 connection info (and later an application hello) and accept, reject,
 or park the connection without forking `gns_impl.h`.
 
-Resolution (draft): `set_admission_policy` accepts, rejects, or parks
+Resolution: `set_admission_policy` accepts, rejects, or parks
 on transport facts, on both backends (`admission_reject`/`_park`).
 Identity remains the handshake's.
 
@@ -265,9 +289,13 @@ envelope and consumers that want primitive control. The spike's
 caveats stand: semantic range checks are the caller's, and any future
 archive site must use the wrapper, never a default-endian archive.
 
+Update: `docs/wire-evolution.md` (OG-11) is the policy.
+Distinct Bye reasons in a game remain that game's work.
+
 ### 11. The public headers do not read like an Afterhours plugin
 
-Status: design/style decision needed; do not fix by formatting alone.
+Status: the recommended direction below is what shipped -- neutral
+core, Afterhours surface in `ecs.h` -- without a reformat.
 
 The mismatch is structural, not just indentation:
 
@@ -323,7 +351,8 @@ revisit separating lifetime/registry state from endpoint logic then.
 
 - NAT hole punching, relay, room codes, and rendezvous.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
-- Rollback/lockstep. The demonstrated model is authoritative snapshots.
+- Rollback/lockstep bookkeeping exists (`rollback.h`, toy-tested).
+  No consumer is deterministic yet; that promise is the hard half.
 - Proving a large cap under real load (both backends take max_peers).
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
