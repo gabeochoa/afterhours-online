@@ -51,8 +51,9 @@ def run_proxy(echo: Echo, *faults: str):
     process = subprocess.Popen(
         [sys.executable, str(ROOT / "tools" / "udp_fault_proxy.py"),
          "--target", f"127.0.0.1:{echo.port}", "--ready-file", str(ready),
-         "--stats-file", str(stats), *faults],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+         "--stats-file", str(stats), "--stop-on-stdin-close", *faults],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True)
     deadline = time.monotonic() + 5
     while not ready.exists():
         if time.monotonic() > deadline or process.poll() is not None:
@@ -62,7 +63,7 @@ def run_proxy(echo: Echo, *faults: str):
 
 
 def finish(process, stats_path: Path) -> dict:
-    process.terminate()
+    process.stdin.close()
     process.wait(timeout=5)
     return json.loads(stats_path.read_text())
 

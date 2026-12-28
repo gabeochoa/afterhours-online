@@ -31,7 +31,8 @@ def main() -> int:
     parser.add_argument("--messages", type=int, default=40)
     args = parser.parse_args()
 
-    tmp = Path(tempfile.mkdtemp())
+    temporary = tempfile.TemporaryDirectory()
+    tmp = Path(temporary.name)
     ready, stats = tmp / "ready.json", tmp / "stats.json"
     server_port = free_port()
     proxy = subprocess.Popen(
@@ -43,7 +44,8 @@ def main() -> int:
          "--jitter-ms", str(args.jitter_ms),
          "--duplicate-rate", str(args.duplicate_rate),
          "--corrupt-rate", str(args.corrupt_rate),
-         "--ready-file", str(ready), "--stats-file", str(stats)])
+         "--ready-file", str(ready), "--stats-file", str(stats),
+         "--stop-on-stdin-close"], stdin=subprocess.PIPE)
     try:
         deadline = time.monotonic() + 5
         while not ready.exists():
@@ -58,7 +60,7 @@ def main() -> int:
              "--messages", str(args.messages)],
             timeout=60)
     finally:
-        proxy.terminate()
+        proxy.stdin.close()
         proxy.wait(timeout=5)
 
     observed = json.loads(stats.read_text())

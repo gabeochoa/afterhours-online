@@ -78,6 +78,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     run([sys.executable, "tests/test_distribution_scripts.py"])
+    run([sys.executable, "tests/test_udp_fault_proxy.py"])
     compile_and_run("online-core-test", ["tests/online_core_test.cpp"], out)
     compile_and_run("online-adaptive-ack-test",
                     ["tests/online_adaptive_ack_test.cpp"], out)
@@ -92,6 +93,8 @@ def main() -> int:
     for cap in ("2", "6"):
         run([str(e2e), "--backend=local", f"--max-peers={cap}",
              "--scenario=capacity_and_extra_client,simultaneous_clients"])
+    compile_and_run("online-soak-test", ["tests/online_soak_test.cpp"], out,
+                    args=["--rounds", "50"])
     if options.gns or options.gns_smoke:
         compile_and_run("online-gns-test",
                         ["tests/online_gns_test.cpp", "src/online/gns.cpp"],
@@ -126,6 +129,15 @@ def main() -> int:
         compile_and_run("online-gns-bound-port-test",
                         ["tests/online_gns_bound_port_test.cpp",
                          "src/online/gns.cpp"], out, gns=True)
+        compile_and_run("online-soak-gns-test",
+                        ["tests/online_soak_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True, defines=["ONLINE_SOAK_WITH_GNS"],
+                        args=["--backend", "gns", "--rounds", "20"])
+        proxy = compile_test("online-gns-proxy-test",
+                             ["tests/online_gns_proxy_test.cpp",
+                              "src/online/gns.cpp"], out, gns=True)
+        run([sys.executable, "tests/run_udp_proxy_e2e.py",
+             "--binary", str(proxy)])
     print("run-tests: all selected tests passed")
     return 0
 
