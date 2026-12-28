@@ -52,7 +52,7 @@ jobs:
           path: afterhours-checkout
       - name: ECS adapter against the pinned checkout
         env:
-          CXX: c++
+          CXX: clang++ # Afterhours does not compile under GCC
         run: python3 tests/run_ecs_test.py --afterhours afterhours-checkout
 
   gns:
