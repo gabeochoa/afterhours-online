@@ -108,6 +108,9 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
+Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
+`SessionDriver`) the optional adapter builds on.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
@@ -124,9 +127,10 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`) and
-`codec.h` (OG-18) cover the timing/buffer half. Still open: adaptive
-interpolation delay and input acknowledgement.
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+`codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
+timing/buffer half. Still open: adaptive interpolation delay, input
+acknowledgement beyond the edge latch, and DNS resolution (item 4).
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
