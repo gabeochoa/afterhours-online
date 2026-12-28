@@ -104,7 +104,11 @@ late callback cannot find a dying `Impl`.
 
 `listen(port)`:
 
-1. Acquire the shared GNS instance.
+1. Reserve the port in a process-wide registry, then acquire the
+   shared GNS instance. Windows lets a second UDP socket bind a held
+   port, so the registry is what makes a second `listen()` false
+   everywhere; every failure path releases it, and port 0 is never
+   registered because the OS choice cannot be read back.
 2. Create a listen socket and one poll group. The poll group is how
    the server receives messages from all accepted connections through
    one call instead of polling each connection.
