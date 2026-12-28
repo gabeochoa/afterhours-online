@@ -229,6 +229,12 @@ struct Hello {
 constexpr auto serialize(auto &archive, Hello &packet) {
   return archive(packet.version, packet.character);
 }
+struct Blob {
+  std::vector<std::uint8_t> bytes;
+};
+constexpr auto serialize(auto &archive, Blob &packet) {
+  return archive(packet.bytes);
+}
 }
 
 static void test_snapshot_buffer_and_rate_gate() {
@@ -253,6 +259,11 @@ static void test_snapshot_buffer_and_rate_gate() {
   expect(buffer.sample(13, lerp_snap)->x == 30.f, "sample prunes to bracket");
   auto past = buffer.sample(999, lerp_snap);
   expect(past && past->x == 50.f, "no extrapolation past newest");
+  expect(buffer.sample(13, lerp_snap)->x == 30.f && buffer.size() == 4,
+         "sampling is a query: an older tick still answers after a newer one");
+  SnapshotBuffer<Snap> single(0);
+  expect(single.push(1, {1.f, 1.f}) && single.size() == 1,
+         "a zero capacity still holds the newest snapshot");
   buffer.clear_keeping_newest();
   expect(buffer.size() == 1 && buffer.newest_tick() == 15,
          "clear_keeping_newest restarts around freshest");
@@ -287,6 +298,17 @@ static void test_typed_codec() {
          "typed codec rejects truncated input");
   expect(!peek_typed<Msg>(std::span<const std::byte>{}),
          "typed codec peek rejects empty input");
+  // Five bytes claiming a two-gigabyte vector: malformed, not an allocation.
+  const std::vector<std::byte> evil{std::byte{3}, std::byte{0xff},
+                                    std::byte{0xff}, std::byte{0xff},
+                                    std::byte{0x7f}};
+  expect(!decode_typed<Msg, Blob>(evil, Msg::Hello),
+         "a hostile container length is refused before allocating");
+  Blob blob{std::vector<std::uint8_t>(65536, 7)};
+  const auto blob_back =
+      decode_typed<Msg, Blob>(encode_typed(Msg::Hello, blob), Msg::Hello);
+  expect(blob_back && blob_back->bytes.size() == 65536,
+         "a large honest container still round-trips");
 }
 
 int main() {

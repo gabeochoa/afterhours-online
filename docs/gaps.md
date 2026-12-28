@@ -124,7 +124,7 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`) and
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`) and
 `codec.h` (OG-18) cover the timing/buffer half. Still open: adaptive
 interpolation delay and input acknowledgement.
 
