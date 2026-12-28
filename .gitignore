@@ -1,2 +1,5 @@
 # Prebuilt GameNetworkingSockets (rebuilt by scripts/build-gns.sh)
-vendor/
+vendor
+build-tests/
+dist/
+__pycache__/
