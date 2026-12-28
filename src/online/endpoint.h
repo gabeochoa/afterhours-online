@@ -1,6 +1,6 @@
 #pragma once
 
-// Syntax only: DNS names parse but fail at connect() (no resolver yet).
+// Syntax only; resolve.h resolves names in the backend.
 
 #include <algorithm>
 #include <charconv>
@@ -20,6 +20,20 @@ struct Endpoint {
   std::string host; // brackets stripped
   std::uint16_t port = 0;
   bool ipv6_literal = false;
+};
+
+enum class AddressFamilyPolicy {
+  PreferIPv4,
+  PreferIPv6,
+  IPv4Only,
+  IPv6Only,
+};
+
+struct ResolvedAddress {
+  std::string address; // numeric, no brackets, no port
+  std::uint16_t port = 0;
+  bool ipv6 = false;
+  bool operator==(const ResolvedAddress &) const = default;
 };
 
 namespace detail {

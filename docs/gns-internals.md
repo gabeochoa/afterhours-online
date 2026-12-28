@@ -138,9 +138,10 @@ Accepting is not the same as reporting `Connected`. The portable
 
 `connect(host, port)`:
 
-1. Acquire GNS and format `host:port` for
-   `SteamNetworkingIPAddr::ParseString`. A parse failure is the only
-   common synchronous `false` return.
+1. Resolve the host through the operating system (`resolve.h`), before
+   acquiring GNS and without the backend lock -- DNS can block for
+   seconds and other endpoints keep polling. Literals never touch DNS;
+   `last_connect_error()` names what failed.
 2. Call `ConnectByIPAddress`. Success here means "attempt started",
    not "server reached."
 3. Register the single client connection handle. `local_id` remains

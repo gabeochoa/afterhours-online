@@ -25,9 +25,11 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "core.h"
+#include "endpoint.h"
 
 namespace afterhours::online {
 
@@ -67,6 +69,12 @@ public:
   void retry_parked_admissions() override;
   [[nodiscard]] std::any peer_user_data(PeerId peer) const override;
   bool set_peer_user_data(PeerId peer, std::any data) override;
+
+  // Set before connect().
+  void set_address_family_policy(AddressFamilyPolicy policy);
+
+  // Why connect() returned false; empty once a connect started.
+  [[nodiscard]] std::string last_connect_error() const;
 
 private:
   struct Impl;

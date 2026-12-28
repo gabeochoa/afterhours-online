@@ -35,6 +35,7 @@
 
 #include "gns.h"
 #include "networking_bootstrap.h"
+#include "resolve.h"
 
 namespace afterhours::online::detail {
 
@@ -210,6 +211,8 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   };
   std::map<HSteamNetConnection, Parked> parked;
   std::map<PeerId, std::any> user_data;
+  AddressFamilyPolicy address_policy = AddressFamilyPolicy::PreferIPv4;
+  std::string connect_error;
 
   SteamNetworkingConfigValue_t callback_opt() {
     SteamNetworkingConfigValue_t opt;
@@ -255,33 +258,56 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
   }
 
   bool connect(std::string_view host, std::uint16_t port) {
+    AddressFamilyPolicy policy;
+    {
+      std::lock_guard lock(detail::gns_mutex());
+      if (open)
+        return false;
+      connect_error.clear();
+      policy = address_policy;
+    }
+    // DNS can block for seconds, so it runs without the backend lock:
+    // every other endpoint keeps polling while a name resolves.
+    const ResolveResult resolved = resolve_host(host, port, policy);
     std::lock_guard lock(detail::gns_mutex());
-    if (open || !detail::gns_acquire())
+    if (open)
+      return false; // another thread opened this endpoint meanwhile
+    if (!resolved.ok()) {
+      connect_error = resolved.error;
       return false;
+    }
+    if (!detail::gns_acquire()) {
+      connect_error = "GameNetworkingSockets would not initialise";
+      return false;
+    }
     acquired = true;
     iface = detail::gns_iface();
 
-    std::string target(host);
-    target += ':';
-    target += std::to_string(port);
-    SteamNetworkingIPAddr addr;
-    if (!addr.ParseString(target.c_str())) {
-      close();
-      return false;
-    }
+    // Async failure is Disconnected, not a retry of the next address.
     SteamNetworkingConfigValue_t opt = callback_opt();
-    client_conn = iface->ConnectByIPAddress(addr, 1, &opt);
+    for (const ResolvedAddress &address : resolved.addresses) {
+      const std::string target =
+          format_endpoint({address.address, address.port, address.ipv6});
+      SteamNetworkingIPAddr addr;
+      if (!addr.ParseString(target.c_str()))
+        continue;
+      client_conn = iface->ConnectByIPAddress(addr, 1, &opt);
+      if (client_conn != k_HSteamNetConnection_Invalid)
+        break;
+    }
     if (client_conn == k_HSteamNetConnection_Invalid) {
+      connect_error = "GameNetworkingSockets refused every address for '" +
+                      std::string(host) + "'";
       close();
       return false;
     }
     detail::gns_conn_registry()[client_conn] = this;
+    connect_error.clear();
     server = false;
     local_id = kInvalidPeer;
     open = true;
     return true;
   }
-
   void close() {
     std::lock_guard lock(detail::gns_mutex());
     if (!open && !acquired && bound_port == 0)

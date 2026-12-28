@@ -94,6 +94,16 @@ bool GnsTransport::set_peer_user_data(PeerId peer, std::any data) {
   return impl_->set_peer_user_data(peer, std::move(data));
 }
 
+void GnsTransport::set_address_family_policy(AddressFamilyPolicy policy) {
+  std::lock_guard lock(detail::gns_mutex());
+  impl_->address_policy = policy;
+}
+
+std::string GnsTransport::last_connect_error() const {
+  std::lock_guard lock(detail::gns_mutex());
+  return impl_->connect_error;
+}
+
 bool gns_backend_linked() { return true; }
 
 } // namespace afterhours::online

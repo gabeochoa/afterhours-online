@@ -27,6 +27,7 @@ def gns_archives() -> list[str]:
 
 def compile_test(name: str, sources: list[str], out: Path,
                  gns: bool = False, link_gns: bool = True,
+                 winsock: bool = False,
                  defines: list[str] | None = None) -> Path:
     binary = out / (name + ".exe" if WINDOWS else name)
     defines = defines or []
@@ -38,7 +39,7 @@ def compile_test(name: str, sources: list[str], out: Path,
         command += sources + [f"/Fe:{binary}", f"/Fo:{out}/"]
         if gns and link_gns:
             command += ["/link", *gns_archives()]
-        elif gns:  # headers only; resolve.h still wants the socket library
+        elif gns or winsock:  # resolve.h wants the socket library
             command += ["/link", "ws2_32.lib"]
     else:
         cxx = os.environ.get("CXX", "clang++" if sys.platform == "darwin" else "c++")
@@ -84,6 +85,8 @@ def main() -> int:
                     ["tests/online_rollback_test.cpp"], out)
     compile_and_run("online-handshake-test",
                     ["tests/online_handshake_test.cpp"], out)
+    compile_and_run("online-resolve-test",
+                    ["tests/online_resolve_test.cpp"], out, winsock=True)
     e2e = compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"],
                           out, args=["--backend=local"])
     for cap in ("2", "6"):
@@ -114,6 +117,9 @@ def main() -> int:
         compile_and_run("online-gns-thread-test",
                         ["tests/online_gns_thread_test.cpp",
                          "src/online/gns.cpp"], out, gns=True)
+        compile_and_run("online-gns-dns-test",
+                        ["tests/online_gns_dns_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True)
         compile_and_run("online-gns-bound-port-test",
                         ["tests/online_gns_bound_port_test.cpp",
                          "src/online/gns.cpp"], out, gns=True)

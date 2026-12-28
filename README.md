@@ -18,7 +18,7 @@ flag, Steamworks, or GNS to a build.
 | `src/online/input_ack.h` | `InputHistory<T>` redundant unacked input tail and `InputReceiver` apply-once ack bookkeeping |
 | `src/online/rollback.h` | `RollbackSession<State, Input>`: input delay, prediction, bounded resimulation, checksums, and a lockstep mode. No consumer yet; determinism is the game's promise |
 | `src/online/codec.h` | Typed-packet codec over zpp::bits: type byte first, validated on decode, exact exhaustion required |
-| `src/online/endpoint.h` | `parse_endpoint`/`format_endpoint` (syntax-only contract, see header), `ConnectAttempt` deadline/status UX, per-peer `RttTracker`, `EdgeLatch` for unreliable inputs |
+| `src/online/endpoint.h` | `parse_endpoint`/`format_endpoint` (syntax; `resolve.h` resolves names in the backend, with an address-family policy), `ConnectAttempt` deadline/status UX, per-peer `RttTracker`, `EdgeLatch` for unreliable inputs |
 | `src/online/session.h` | Session adapter seam: `PeerBook<Side>` assignment bookkeeping and `SessionDriver` event pump (ECS-free) |
 | `src/online/handshake.h` | `HandshakeServer<Side, Hello>`: validate/assign/Welcome or Bye-then-drop, over the session PeerBook |
 | `src/online/ecs.h` | Optional Afterhours plugin on that seam: peers as entities, inbox/outbox, poll/send/reap systems. The only header here that includes Afterhours |
