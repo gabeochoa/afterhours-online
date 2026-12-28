@@ -105,6 +105,9 @@ def main() -> int:
         compile_and_run("online-gns-bye-test",
                         ["tests/online_gns_bye_test.cpp", "src/online/gns.cpp"],
                         out, gns=True)
+        compile_and_run("online-gns-bound-port-test",
+                        ["tests/online_gns_bound_port_test.cpp",
+                         "src/online/gns.cpp"], out, gns=True)
     print("run-tests: all selected tests passed")
     return 0
 

@@ -118,7 +118,6 @@ struct BackendCaps {
   bool client_broadcast_to_clients = false;
   bool exact_no_delay_label = false;
   bool terminal_event_on_unreachable = false;
-  bool refuses_second_listen = true;
   std::size_t max_clients = std::numeric_limits<std::size_t>::max();
 };
 
@@ -178,10 +177,6 @@ public:
   [[nodiscard]] BackendCaps caps() const override {
     BackendCaps caps;
     caps.max_clients = static_cast<std::size_t>(options_.max_peers);
-#ifdef _WIN32
-    // Windows binds a held UDP port again; OG-16's registry closes this.
-    caps.refuses_second_listen = false;
-#endif
     return caps;
   }
 
@@ -512,11 +507,8 @@ static void scenario_lifecycle_double_listen_and_reopen(TestContext &ctx,
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "first server listens");
   auto second = driver.make_endpoint();
-  const bool refused = !second->listen(session.port());
-  if (driver.caps().refuses_second_listen)
-    ctx.expect(refused, "second listen on same setup rejected");
-  else
-    ctx.gap(refused, "Windows binds a held UDP port (OG-16)");
+  ctx.expect(!second->listen(session.port()),
+             "second listen on same setup rejected");
   second->close();
 
   const std::uint16_t port = session.port();
