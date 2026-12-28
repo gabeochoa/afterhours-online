@@ -126,7 +126,7 @@ bookkeeping, not a universal snapshot type.
 
 ### 7. Distribution is still a local macOS/Homebrew build
 
-Resolution (draft, pending first tag): CI builds static GNS + deps on
+Resolution (pending first tag): CI builds static GNS + deps on
 macOS arm64, Linux x64, and Windows x64; fetch verifies SHA256, a
 fresh-clone job proves the consumer path, and `docs/distribution.md` has
 the table. No release tag yet; other arches are not built. Original

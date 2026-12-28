@@ -10,6 +10,10 @@ PLATFORM="${GNS_PLATFORM:-}"
 REPO="${GNS_REPO:-gabeochoa/afterhours-online}"
 
 while [ $# -gt 0 ]; do
+  if [ $# -lt 2 ]; then
+    echo "fetch-gns: $1 needs a value" >&2
+    exit 2
+  fi
   case "$1" in
     --tag) TAG="$2"; shift 2 ;;
     --from-file) FROM_FILE="$2"; shift 2 ;;
@@ -77,6 +81,11 @@ if tar -tzf "$TMP/$NAME" | grep -qv '^gns\(/\|$\)'; then
 fi
 if tar -tzf "$TMP/$NAME" | grep -q '\.\.'; then
   echo "fetch-gns: archive contains .. paths" >&2
+  exit 1
+fi
+# A link inside gns/ can still point out of it.
+if tar -tvzf "$TMP/$NAME" | grep -q '^[lh]'; then
+  echo "fetch-gns: archive contains links" >&2
   exit 1
 fi
 

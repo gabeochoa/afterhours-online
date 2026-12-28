@@ -7,6 +7,13 @@ on:
     tags: ["gns-v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  # Static deps drift on their own unless this is pinned with GNS.
+  VCPKG_REVISION: d7d5eee2611cd25a114e65ac4d148738f206be81
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -18,12 +25,13 @@ jobs:
       fail-fast: false
       matrix:
         include: &platforms
-          - {os: macos-latest, platform: macos-arm64, triplet: arm64-osx}
+          - {os: macos-15, platform: macos-arm64, triplet: arm64-osx}
           - {os: ubuntu-24.04, platform: linux-x64, triplet: x64-linux}
           - {os: windows-2022, platform: windows-x64, triplet: x64-windows-static}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - &checkout {uses: actions/checkout@v4}
+      - &checkout {uses: actions/checkout@v7}
       - &msvc {if: "runner.os == 'Windows'", uses: ilammy/msvc-dev-cmd@v1}
       - name: Header-only core and local e2e
         run: python3 scripts/run-tests.py
@@ -36,24 +44,28 @@ jobs:
       matrix:
         include: *platforms
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - *checkout
       - *msvc
 
       # vcpkg: the only source with static deps on all three platforms.
       - name: Cache vcpkg packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             vcpkg/installed
             vcpkg/packages
-          key: vcpkg-${{ matrix.triplet }}-protobuf-openssl-v1
+          key: vcpkg-${{ matrix.triplet }}-protobuf-openssl-${{ env.VCPKG_REVISION }}
 
       - name: Install static dependencies
         shell: bash
         run: |
           if [ ! -e vcpkg/bootstrap-vcpkg.sh ]; then # cache has no .git
-            git clone --depth 1 https://github.com/microsoft/vcpkg.git vcpkg-tmp
+            mkdir vcpkg-tmp && git -C vcpkg-tmp init -q
+            git -C vcpkg-tmp remote add origin https://github.com/microsoft/vcpkg.git
+            git -C vcpkg-tmp fetch -q --depth 1 origin "$VCPKG_REVISION"
+            git -C vcpkg-tmp checkout -q FETCH_HEAD
             mkdir -p vcpkg && cp -a vcpkg-tmp/. vcpkg/ && rm -rf vcpkg-tmp
           fi
           if [ "$RUNNER_OS" = "Windows" ]; then ext=bat; exe=vcpkg.exe; else ext=sh; exe=vcpkg; fi
@@ -82,7 +94,7 @@ jobs:
           GNS_PLATFORM: ${{ matrix.platform }}
         run: sh scripts/package-gns.sh dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gns-${{ matrix.platform }}
           path: dist/
@@ -96,10 +108,11 @@ jobs:
       matrix:
         include: *platforms
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - *checkout
       - *msvc
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: gns-${{ matrix.platform }}
           path: dist
@@ -108,7 +121,7 @@ jobs:
         run: |
           sh scripts/fetch-gns.sh --platform "${{ matrix.platform }}" \
             --from-file "dist/afterhours-gns-${{ matrix.platform }}.tar.gz"
-          python3 scripts/run-tests.py --gns
+          python3 scripts/run-tests.py --gns-smoke
           BIN=build-tests/online-gns-test
           [ -f "$BIN.exe" ] && BIN="$BIN.exe"
           sh scripts/check-dynamic-deps.sh "$BIN"
@@ -118,10 +131,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/gns-v')
     needs: fresh-clone
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: gns-*
           path: dist

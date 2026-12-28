@@ -88,6 +88,20 @@ def main() -> int:
         check(result.returncode != 0 and "outside gns" in result.stderr,
               "fetch refuses paths outside gns/")
 
+        link = tarfile.TarInfo("gns/lib/escape")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/etc"
+        with tarfile.open(evil_archive, "w:gz") as tar:
+            tar.add(evil / "gns", arcname="gns")
+            tar.addfile(link)
+        digest = hashlib.sha256(evil_archive.read_bytes()).hexdigest()
+        Path(str(evil_archive) + ".sha256").write_text(
+            f"{digest}  {evil_archive.name}\n")
+        result = sh(consumer, "scripts/fetch-gns.sh", "--from-file",
+                    str(evil_archive), ok=False)
+        check(result.returncode != 0 and "links" in result.stderr,
+              "fetch refuses a link pointing out of gns/")
+
         result = sh(root, "scripts/fetch-gns.sh", ok=False)
         check(result.returncode == 2, "fetch without a source is a usage error")
     print(f"distribution script tests passed ({CHECKS} checks)")

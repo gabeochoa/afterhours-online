@@ -67,7 +67,7 @@ option, the setup/failure-mode playbook, and suggested CI tiers.
 
 ```sh
 python3 scripts/run-tests.py          # core + local e2e matrix
-python3 scripts/run-tests.py --gns    # plus real-UDP GNS loopback
+python3 scripts/run-tests.py --gns    # plus every real-UDP GNS test
 ```
 
 ## Known gaps

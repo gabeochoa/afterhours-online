@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run tests: run-tests.py [--gns]."""
+"""Build and run tests: run-tests.py [--gns | --gns-smoke]."""
 
 import argparse
 import os
@@ -25,40 +25,52 @@ def gns_archives() -> list[str]:
     return shlex.split(result.stdout)
 
 
-def compile_and_run(name: str, sources: list[str], out: Path,
-                    gns: bool = False, defines: list[str] | None = None,
-                    args: list[str] | None = None) -> Path:
+def compile_test(name: str, sources: list[str], out: Path,
+                 gns: bool = False, link_gns: bool = True,
+                 defines: list[str] | None = None) -> Path:
     binary = out / (name + ".exe" if WINDOWS else name)
     defines = defines or []
     if WINDOWS:
         command = ["cl", "/nologo", "/std:c++latest", "/EHsc", "/MT",
-                   "/W3", "/O2", *[f"/D{d}" for d in defines]]
+                   "/W3", "/WX", "/O2", *[f"/D{d}" for d in defines]]
         if gns:
             command.append(f"/I{ROOT / 'vendor' / 'gns' / 'include'}")
         command += sources + [f"/Fe:{binary}", f"/Fo:{out}/"]
-        if gns:
+        if gns and link_gns:
             command += ["/link", *gns_archives()]
+        elif gns:  # headers only; resolve.h still wants the socket library
+            command += ["/link", "ws2_32.lib"]
     else:
         cxx = os.environ.get("CXX", "clang++" if sys.platform == "darwin" else "c++")
         command = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Wpedantic",
                    "-Werror",
                    # -O0: GCC 13 -O1 false-positives in libstdc++ variant.
-                   "-O0", *[f"-D{d}" for d in defines]]
+                   "-O0", "-pthread", *[f"-D{d}" for d in defines]]
         if gns:
             command.append(f"-I{ROOT / 'vendor' / 'gns' / 'include'}")
         command += sources
-        if gns:
+        if gns and link_gns:
             command += gns_archives()
         command += ["-o", str(binary)]
     run(command)
+    return binary
+
+
+def compile_and_run(name: str, sources: list[str], out: Path,
+                    args: list[str] | None = None, **kwargs) -> Path:
+    binary = compile_test(name, sources, out, **kwargs)
     run([str(binary), *(args or [])])
     return binary
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gns", action="store_true",
-                        help="also build and run the GNS loopback smoke test")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--gns", action="store_true",
+                       help="also run every real-UDP GNS test")
+    modes.add_argument("--gns-smoke", action="store_true",
+                       help="also run only the GNS loopback smoke test "
+                            "(the fresh-clone job: the artifact, not the suite)")
     parser.add_argument("--out", default=str(ROOT / "build-tests"))
     options = parser.parse_args()
     out = Path(options.out)
@@ -68,10 +80,15 @@ def main() -> int:
     compile_and_run("online-core-test", ["tests/online_core_test.cpp"], out)
     compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"], out,
                     args=["--backend=local"])
-    if options.gns:
+    if options.gns or options.gns_smoke:
         compile_and_run("online-gns-test",
                         ["tests/online_gns_test.cpp", "src/online/gns.cpp"],
                         out, gns=True)
+    if options.gns:
+        compile_and_run("online-e2e-gns-test",
+                        ["tests/online_e2e_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True, defines=["ONLINE_E2E_WITH_GNS"],
+                        args=["--backend=gns"])
     print("run-tests: all selected tests passed")
     return 0
 

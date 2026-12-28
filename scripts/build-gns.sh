@@ -10,11 +10,17 @@ OUT="$PLUGIN_ROOT/vendor/gns"
 
 if { [ -f "$OUT/lib/libGameNetworkingSockets_s.a" ] ||
      [ -f "$OUT/lib/GameNetworkingSockets_s.lib" ]; } &&
+   grep -qx "gns=$GNS_VERSION" "$OUT/VERSION" 2>/dev/null &&
    [ "${FORCE:-0}" != "1" ]; then
   echo "GNS already built in $OUT/lib (FORCE=1 to rebuild)"
   exit 0
 fi
 
+# A version bump must not quietly rebuild the previous checkout.
+if [ -d "$WORK/src/.git" ] &&
+   [ "$(git -C "$WORK/src" describe --tags --exact-match 2>/dev/null || true)" != "$GNS_VERSION" ]; then
+  rm -rf "$WORK/src" "$WORK/build"
+fi
 if [ ! -d "$WORK/src/.git" ]; then
   mkdir -p "$WORK"
   git clone --depth 1 --branch "$GNS_VERSION" \
@@ -54,7 +60,7 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
 esac
 
 cmake "$@"
-cmake --build "$WORK/build" --config Release -j 8
+cmake --build "$WORK/build" --config Release -j "${JOBS:-8}"
 
 LIB="$(find "$WORK/build" \( -name 'libGameNetworkingSockets_s.a' -o \
   -name 'GameNetworkingSockets_s.lib' \) | head -n 1)"

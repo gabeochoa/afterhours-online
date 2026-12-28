@@ -38,7 +38,7 @@ dynamic deps. A `gns-v*` tag publishes artifacts that passed, plus
 
 | afterhours-online | Afterhours | GNS | Platform | Compiler |
 |---|---|---|---|---|
-| `3cc3f00` + this change | `b0697883` (no link dependency) | `v1.6.1`, LibV12 | macOS arm64 | Apple clang, C++23 |
+| `3cc3f00` + OG-08 | `b0697883` (no link dependency) | `v1.6.1`, LibV12 | macOS arm64 | Apple clang, C++23 |
 | same | same | same | Linux x64 | GCC, C++23 |
 | same | same | same | Windows x64, `/MT` | MSVC, C++ latest |
 
