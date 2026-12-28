@@ -7,6 +7,9 @@
 // This TU alone defines STANDALONELIB and the standalone bootstrap.
 
 #define STEAMNETWORKINGSOCKETS_STANDALONELIB
+// Without this, Windows declares dllimport __imp_ symbols. It has to
+// precede every GNS header, the bootstrap's included.
+#define STEAMNETWORKINGSOCKETS_STATIC_LINK
 #include "gns_bootstrap_standalone.h"
 #include "gns_impl.h"
 
@@ -50,7 +53,8 @@ bool GnsTransport::is_open() const {
 }
 void GnsTransport::set_local_peer_id(PeerId peer) {
   std::lock_guard lock(detail::gns_mutex());
-  impl_->local_id = peer;
+  if (!impl_->server) // a server's id is kServerPeer, not a suggestion
+    impl_->local_id = peer;
 }
 
 std::vector<PeerId> GnsTransport::peers() const {

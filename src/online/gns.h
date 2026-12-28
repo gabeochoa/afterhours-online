@@ -17,7 +17,9 @@
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
 // - Any thread may call any method; destruction/poll order stay caller's.
-// An admission policy runs under the lock: keep it fast.
+//   An admission policy runs under the lock, inside a GNS callback:
+//   keep it fast, query if you like, but never poll, close, retry
+//   parked admissions, or wait for a thread that needs the transport.
 
 #include <cstddef>
 #include <memory>

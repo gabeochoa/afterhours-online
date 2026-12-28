@@ -37,14 +37,21 @@ using WireEndian =
                        zpp::bits::endian::native, zpp::bits::endian::swapped>;
 
 using WireOut = zpp::bits::out<std::vector<std::byte>, WireEndian>;
-using WireIn = zpp::bits::in<std::span<const std::byte>, WireEndian>;
+
+// Without this a five-byte packet can claim a two-gigabyte vector and
+// zpp will resize to it before noticing the bytes are not there. One
+// container in one packet, far above any payload the transports carry.
+inline constexpr std::size_t kMaxWireContainerBytes = 1 << 20;
+using WireAllocLimit = zpp::bits::alloc_limit<kMaxWireContainerBytes>;
+using WireIn =
+    zpp::bits::in<std::span<const std::byte>, WireEndian, WireAllocLimit>;
 
 [[nodiscard]] inline WireOut make_wire_out(std::vector<std::byte> &buffer) {
   return WireOut{buffer, WireEndian{}};
 }
 
 [[nodiscard]] inline WireIn make_wire_in(std::span<const std::byte> bytes) {
-  return WireIn{bytes, WireEndian{}};
+  return WireIn{bytes, WireEndian{}, WireAllocLimit{}};
 }
 
 } // namespace afterhours::online
