@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -43,9 +44,10 @@ enum class DisconnectReason : std::uint8_t {
   Unknown,
   ClosedByPeer,  // the other end closed (or its app dropped us)
   Unreachable,   // timed out before or while connected
-  Rejected,      // refused by the peer (e.g. server at capacity)
+  Rejected,      // refused by the peer's admission policy
   LocalProblem,  // this host's network stack reported a problem
   LocalClose,    // this endpoint initiated the close
+  ServerFull,    // capacity, which is not a policy saying no
 };
 
 struct Disconnected {
@@ -85,6 +87,7 @@ struct AdmissionRequest {
   std::uint16_t remote_port = 0;
   std::uint16_t listen_port = 0;
   std::size_t connected_peers = 0;
+  std::size_t parked_peers = 0; // so a policy can bound its own queue
   std::size_t max_peers = 0; // 0 means the backend has no cap
   bool in_process = false;
 };
@@ -93,7 +96,9 @@ struct AdmissionDecision {
   enum class Kind { Accept, Reject, Park };
 
   Kind kind = Kind::Accept;
-  // Reject: shown to the other end. Park: server log only.
+  // Reject: the GNS close debug string. It is not in the portable
+  // Event, so a menu gets the reason enum, not this text; words for a
+  // person belong in the handshake's Bye.
   std::string reason;
   // Parked data is kept; a retry accept's own data replaces it.
   std::any user_data;
