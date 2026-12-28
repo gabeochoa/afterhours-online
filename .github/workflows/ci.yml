@@ -39,6 +39,22 @@ jobs:
         run: python3 scripts/run-tests.py
         shell: bash
 
+  ecs:
+    name: ECS adapter (pinned Afterhours)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/checkout@v7
+        with:
+          repository: gabeochoa/afterhours
+          ref: b0697883fee037dfe86939d2d75a30a00a581a2f
+          path: afterhours-checkout
+      - name: ECS adapter against the pinned checkout
+        env:
+          CXX: clang++ # Afterhours does not compile under GCC
+        run: python3 tests/run_ecs_test.py --afterhours afterhours-checkout
+
   gns:
     name: static GNS (${{ matrix.platform }})
     strategy:

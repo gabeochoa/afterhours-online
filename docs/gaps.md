@@ -114,6 +114,10 @@ Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
 Update: `handshake.h` adds `HandshakeServer<Side, Hello>` over the
 session's PeerBook.
 
+Resolution: `ecs.h` builds the plugin on the seam, the only header
+that includes Afterhours. No consumer has adopted it yet; CI runs it
+against the pinned Afterhours revision in `docs/distribution.md`.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for
@@ -282,7 +286,8 @@ Distinct Bye reasons in a game remain that game's work.
 
 ### 11. The public headers do not read like an Afterhours plugin
 
-Status: design/style decision needed; do not fix by formatting alone.
+Status: the recommended direction below is what shipped -- neutral
+core, Afterhours surface in `ecs.h` -- without a reformat.
 
 The mismatch is structural, not just indentation:
 
