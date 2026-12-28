@@ -10,6 +10,8 @@
 // with the SteamAPI accessor without macro collisions.
 
 #define STEAMNETWORKINGSOCKETS_STANDALONELIB
+// Without this, Windows declares dllimport __imp_ symbols.
+#define STEAMNETWORKINGSOCKETS_STATIC_LINK
 #include "gns_impl.h"
 
 namespace afterhours::online {
