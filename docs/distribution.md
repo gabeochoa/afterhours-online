@@ -29,9 +29,9 @@ appear.
 static dependencies beside GNS (the release path; Homebrew Abseil is dylibs
 only). Without them, local macOS/Homebrew, dylib caveat included.
 
-CI packages every platform per PR, then a fresh-clone job with no vcpkg or
-protobuf fetches via `--from-file`, runs real-UDP loopback, and checks
-dynamic deps. A `gns-v*` tag publishes artifacts that passed, plus
+CI packages every platform per PR; on main and tags a fresh-clone job
+with no vcpkg or protobuf fetches via `--from-file`, runs real-UDP
+loopback, and checks dynamic deps. A `gns-v*` tag publishes artifacts that passed, plus
 `SHA256SUMS`.
 
 ## Compatibility
