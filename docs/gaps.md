@@ -124,6 +124,10 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`) and
+`codec.h` (OG-18) cover the timing/buffer half. Still open: adaptive
+interpolation delay and input acknowledgement.
+
 ### 7. Distribution is still a local macOS/Homebrew build
 
 Resolution (pending first tag): CI builds static GNS + deps on
