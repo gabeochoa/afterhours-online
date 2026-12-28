@@ -507,7 +507,8 @@ static void scenario_lifecycle_double_listen_and_reopen(TestContext &ctx,
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "first server listens");
   auto second = driver.make_endpoint();
-  ctx.expect(!second->listen(session.port()), "second listen on same setup rejected");
+  ctx.expect(!second->listen(session.port()),
+             "second listen on same setup rejected");
   second->close();
 
   const std::uint16_t port = session.port();
