@@ -2,6 +2,7 @@
 #include "../src/online/local.h"
 
 #include <cstdio>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,6 +61,30 @@ struct World {
     OptEntity entity = collection.getEntityForID(*id);
     return entity ? *entity : nullptr;
   }
+};
+
+// Events a real backend produces but LocalTransport cannot spell: a
+// connect that ends before it connects, and an id returning in one tick.
+struct FakeTransport : Transport {
+  std::deque<Event> events;
+  bool server = false;
+  bool listen(std::uint16_t) override { return server = true; }
+  bool connect(std::string_view, std::uint16_t) override { return true; }
+  void close() override {}
+  bool send(PeerId, std::span<const std::byte>, Channel) override {
+    return true;
+  }
+  bool broadcast(std::span<const std::byte>, Channel) override { return true; }
+  std::optional<Event> poll() override {
+    if (events.empty())
+      return std::nullopt;
+    Event event = std::move(events.front());
+    events.pop_front();
+    return event;
+  }
+  [[nodiscard]] PeerId local_peer_id() const override { return kServerPeer; }
+  [[nodiscard]] bool is_server() const override { return server; }
+  [[nodiscard]] bool is_open() const override { return true; }
 };
 
 int main() {
@@ -156,6 +181,47 @@ int main() {
   Entity *rejoined = server.peer_entity(again.transport->local_peer_id());
   check(rejoined && rejoined->get<OnlinePeer<Side>>().side == Side::Left,
         "and takes the seat that was freed");
+
+  {
+    FakeTransport fake;
+    World client;
+    auto seen = std::make_unique<EchoSystem>();
+    EchoSystem *seen_ptr = seen.get();
+    {
+      EntityHelper::ScopedCollection scope(client.collection);
+      PluginContext(client.systems, client.collection)
+          .use(OnlinePlugin<Side>{.transport = &fake});
+      client.systems.register_system(Stage::Update, std::move(seen));
+    }
+    fake.events.emplace_back(
+        Disconnected{kServerPeer, DisconnectReason::Unreachable});
+    client.tick();
+    check(seen_ptr->left == std::vector<PeerId>{kServerPeer},
+          "a connect that never connected is still state a game can read");
+  }
+  {
+    FakeTransport fake;
+    fake.server = true;
+    World host;
+    {
+      EntityHelper::ScopedCollection scope(host.collection);
+      PluginContext(host.systems, host.collection)
+          .use(OnlinePlugin<Side>{.transport = &fake,
+                                  .sides = {Side::Left, Side::Right}});
+    }
+    fake.events.emplace_back(Connected{10000});
+    fake.events.emplace_back(Connected{10001});
+    fake.events.emplace_back(
+        Disconnected{10000, DisconnectReason::ClosedByPeer});
+    fake.events.emplace_back(Connected{10002});
+    fake.events.emplace_back(Connected{10000});
+    host.tick();
+    Entity *returned = host.peer_entity(10000);
+    check(returned && !returned->get<OnlinePeer<Side>>().side,
+          "an id returning to a full server does not keep somebody's seat");
+    check(host.peer_entity(10002)->get<OnlinePeer<Side>>().side == Side::Left,
+          "the peer who took the seat still has it");
+  }
 
   std::printf("online_ecs_test: %d/%d checks passed\n", checks - failures,
               checks);

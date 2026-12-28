@@ -1,6 +1,12 @@
 #pragma once
 
 // The transport is borrowed; installing starts no network.
+//
+// Sides are assigned when the transport connects, before any game
+// Hello. A HandshakeServer over the same book sees that seat as
+// already assigned, and its Bye frees it; a game that must validate
+// before seating anybody gives the plugin no sides and lets the
+// handshake own its own book.
 
 #include <cstddef>
 #include <map>
@@ -122,24 +128,29 @@ struct OnlinePollSystem : System<ProvidesOnlineSession<Side>> {
     Entity &entity = ensure_peer(session, peer);
     auto &component = entity.get<OnlinePeer<Side>>();
     component.connected = true;
-    if (session.is_server() && !session.book.sides().empty() &&
-        !component.side) {
+    component.disconnect_reason = DisconnectReason::Unknown;
+    if (session.is_server() && !session.book.sides().empty()) {
+      // Always reconcile with the book: an id that left and returned
+      // in one tick still wears its old side on the component, and
+      // somebody else may be sitting there now.
       Side side{};
       if (session.book.assign(peer, &side) ==
-          PeerBook<Side>::AssignResult::Full)
+          PeerBook<Side>::AssignResult::Full) {
+        component.side.reset();
         ++session.peers_without_a_side;
-      else
+      } else {
         component.side = side;
+      }
     }
   }
 
   void disconnect(ProvidesOnlineSession<Side> &session, PeerId peer,
                   DisconnectReason reason) {
-    Entity *entity = ecs_detail::find_peer(collection, session, peer);
-    if (!entity)
-      return;
     (void)session.book.free_peer(peer);
-    auto &component = entity->get<OnlinePeer<Side>>();
+    // ensure, not find: a connect that failed was never connected, and
+    // dropping its only event would leave the game waiting forever.
+    Entity &entity = ensure_peer(session, peer);
+    auto &component = entity.get<OnlinePeer<Side>>();
     component.connected = false;
     component.disconnect_reason = reason;
   }
@@ -173,6 +184,8 @@ struct OnlineSendSystem : System<ProvidesOnlineSession<Side>> {
         return false;
       if (entity)
         entity->cleanup = true;
+      else
+        (void)session.book.free_peer(entry.first); // the game deleted it
       return true;
     });
   }

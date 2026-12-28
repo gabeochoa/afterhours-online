@@ -13,7 +13,11 @@ namespace afterhours::online {
 
 template <typename Side> class PeerBook {
 public:
-  explicit PeerBook(std::vector<Side> sides) : side_list(std::move(sides)) {}
+  explicit PeerBook(std::vector<Side> sides) {
+    for (const Side &side : sides)
+      if (!std::ranges::contains(side_list, side))
+        side_list.push_back(side); // a side listed twice is still one seat
+  }
 
   enum class AssignResult { Assigned, AlreadyAssigned, Full };
 

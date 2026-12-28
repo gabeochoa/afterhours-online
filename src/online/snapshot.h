@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -47,7 +49,8 @@ public:
     T value;
   };
 
-  explicit SnapshotBuffer(std::size_t capacity = 32) : capacity(capacity) {}
+  explicit SnapshotBuffer(std::size_t capacity = 32)
+      : capacity(std::max<std::size_t>(capacity, 1)) {}
 
   bool push(std::uint64_t tick, T value) {
     if (!entries.empty() && tick <= entries.back().tick) {
@@ -61,26 +64,34 @@ public:
     return true;
   }
 
+  // A query, not a cursor: sampling never drops history, so a HUD or a
+  // replay can ask for an older tick after a newer one.
   template <typename Lerp>
-  [[nodiscard]] std::optional<T> sample(std::uint64_t target, Lerp &&lerp) {
+  [[nodiscard]] std::optional<T> sample(std::uint64_t target,
+                                        Lerp &&lerp) const {
     if (entries.empty())
       return std::nullopt;
-    while (entries.size() > 2 && entries[1].tick <= target)
-      entries.pop_front();
-    if (entries.size() == 1 || entries.front().tick >= target)
+    if (target <= entries.front().tick)
       return entries.front().value;
     if (target >= entries.back().tick)
       return entries.back().value;
-    const Entry &a = entries[0]; // pruning left the bracketing pair first
-    const Entry &b = entries[1];
-    return lerp(a.value, b.value,
-                static_cast<float>(target - a.tick) /
-                    static_cast<float>(b.tick - a.tick));
+    for (std::size_t i = 1; i < entries.size(); ++i) {
+      if (entries[i].tick < target)
+        continue;
+      if (entries[i].tick == target)
+        return entries[i].value;
+      const Entry &a = entries[i - 1];
+      const Entry &b = entries[i];
+      return lerp(a.value, b.value,
+                  static_cast<float>(target - a.tick) /
+                      static_cast<float>(b.tick - a.tick));
+    }
+    return entries.back().value;
   }
 
   template <typename Lerp>
   [[nodiscard]] std::optional<T> sample_delayed(std::uint64_t delay_ticks,
-                                                Lerp &&lerp) {
+                                                Lerp &&lerp) const {
     if (entries.empty())
       return std::nullopt;
     const std::uint64_t newest = entries.back().tick;
@@ -117,4 +128,75 @@ private:
   std::uint64_t stale = 0;
 };
 
+// Tick gaps accounted; rises fast, falls slowly.
+class AdaptiveInterpolationDelay {
+public:
+  using Clock = std::chrono::steady_clock;
+  using TimePoint = Clock::time_point;
+
+  explicit AdaptiveInterpolationDelay(double hz = 20.0,
+                                      std::uint64_t min_ticks = 2,
+                                      std::uint64_t max_ticks = 16)
+      : period(hz > 0 ? 1.0 / hz : 0.05), min_ticks(min_ticks),
+        max_ticks(std::max(min_ticks, max_ticks)),
+        delay_seconds(static_cast<double>(min_ticks) * period) {}
+
+  bool observe(std::uint64_t tick, TimePoint now) {
+    if (!last) {
+      last = {{tick, now}};
+      return true;
+    }
+    if (tick <= last->first)
+      return false;
+    const double deviation =
+        std::fabs(std::chrono::duration<double>(now - last->second).count() -
+                  static_cast<double>(tick - last->first) * period);
+    last = {{tick, now}};
+    jitter_seconds = samples
+                         ? jitter_seconds + (deviation - jitter_seconds) * 0.2
+                         : deviation;
+    ++samples;
+    const double min = static_cast<double>(min_ticks) * period;
+    const double target = std::clamp(min + 2.0 * jitter_seconds, min,
+                                     static_cast<double>(max_ticks) * period);
+    delay_seconds +=
+        (target - delay_seconds) * (target > delay_seconds ? 0.5 : 0.05);
+    if (std::fabs(target - delay_seconds) < 0.01 * period)
+      delay_seconds = target; // else ceil keeps an extra tick forever
+    return true;
+  }
+  bool observe(std::uint64_t tick) { return observe(tick, Clock::now()); }
+
+  [[nodiscard]] std::uint64_t delay_ticks() const {
+    return std::clamp(
+        static_cast<std::uint64_t>(std::ceil(delay_seconds / period - 1e-9)),
+        min_ticks, max_ticks);
+  }
+  [[nodiscard]] std::chrono::nanoseconds delay() const {
+    return ns(delay_seconds);
+  }
+  [[nodiscard]] std::chrono::nanoseconds jitter() const {
+    return ns(jitter_seconds);
+  }
+  [[nodiscard]] std::uint64_t sample_count() const { return samples; }
+  void reset() {
+    last.reset();
+    jitter_seconds = 0.0;
+    samples = 0;
+    delay_seconds = static_cast<double>(min_ticks) * period;
+  }
+
+private:
+  static std::chrono::nanoseconds ns(double seconds) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::duration<double>(seconds));
+  }
+  double period;
+  std::uint64_t min_ticks;
+  std::uint64_t max_ticks;
+  double delay_seconds;
+  std::optional<std::pair<std::uint64_t, TimePoint>> last;
+  double jitter_seconds = 0.0;
+  std::uint64_t samples = 0;
+};
 }
