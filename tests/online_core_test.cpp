@@ -127,6 +127,18 @@ static void test_local_disconnect_peer() {
                    d->reason == DisconnectReason::ClosedByPeer;
   }
   expect(client_saw, "dropped client sees a closed-by-peer disconnect");
+
+  // Regression (R-185): a dropped idle client's own close() must not
+  // announce the same peer to the server a second time.
+  client.close();
+  int extra_disconnects = 0;
+  while (auto event = server.poll()) {
+    if (std::get_if<Disconnected>(&*event))
+      ++extra_disconnects;
+  }
+  expect(extra_disconnects == 0,
+         "dropped client's close does not re-announce its disconnect");
+  expect(!client.is_open(), "dropped client is closed after close()");
 }
 
 static void test_testing_sequence_envelope() {
@@ -217,6 +229,12 @@ struct Hello {
 constexpr auto serialize(auto &archive, Hello &packet) {
   return archive(packet.version, packet.character);
 }
+struct Blob {
+  std::vector<std::uint8_t> bytes;
+};
+constexpr auto serialize(auto &archive, Blob &packet) {
+  return archive(packet.bytes);
+}
 }
 
 static void test_snapshot_buffer_and_rate_gate() {
@@ -241,6 +259,11 @@ static void test_snapshot_buffer_and_rate_gate() {
   expect(buffer.sample(13, lerp_snap)->x == 30.f, "sample prunes to bracket");
   auto past = buffer.sample(999, lerp_snap);
   expect(past && past->x == 50.f, "no extrapolation past newest");
+  expect(buffer.sample(13, lerp_snap)->x == 30.f && buffer.size() == 4,
+         "sampling is a query: an older tick still answers after a newer one");
+  SnapshotBuffer<Snap> single(0);
+  expect(single.push(1, {1.f, 1.f}) && single.size() == 1,
+         "a zero capacity still holds the newest snapshot");
   buffer.clear_keeping_newest();
   expect(buffer.size() == 1 && buffer.newest_tick() == 15,
          "clear_keeping_newest restarts around freshest");
@@ -275,6 +298,17 @@ static void test_typed_codec() {
          "typed codec rejects truncated input");
   expect(!peek_typed<Msg>(std::span<const std::byte>{}),
          "typed codec peek rejects empty input");
+  // Five bytes claiming a two-gigabyte vector: malformed, not an allocation.
+  const std::vector<std::byte> evil{std::byte{3}, std::byte{0xff},
+                                    std::byte{0xff}, std::byte{0xff},
+                                    std::byte{0x7f}};
+  expect(!decode_typed<Msg, Blob>(evil, Msg::Hello),
+         "a hostile container length is refused before allocating");
+  Blob blob{std::vector<std::uint8_t>(65536, 7)};
+  const auto blob_back =
+      decode_typed<Msg, Blob>(encode_typed(Msg::Hello, blob), Msg::Hello);
+  expect(blob_back && blob_back->bytes.size() == 65536,
+         "a large honest container still round-trips");
 }
 
 static void test_endpoint_and_connect_helpers() {
@@ -291,8 +325,12 @@ static void test_endpoint_and_connect_helpers() {
              format_endpoint(*v6) == "[2001:db8::1]:9999",
          "endpoint: bracketed IPv6 round-trips");
   for (const char *bad : {"2001:db8::1", "bad host!", "host:0", "host:99999",
-                          "host:-1", ""})
+                          "host:-1", "[fe80::1%2]", ""})
     expect(!parse_endpoint(bad, 7777), "endpoint: invalid rejected");
+
+  expect(!parse_endpoint("host", 0), "endpoint: no port and no default");
+  expect(parse_endpoint("host:7777", 0)->port == 7777,
+         "endpoint: a spelled port needs no default");
 
   ConnectAttempt attempt{12s};
   const auto t0 = ConnectAttempt::Clock::time_point{} + 1s;
@@ -310,6 +348,8 @@ static void test_endpoint_and_connect_helpers() {
   attempt.note_welcomed();
   expect(!attempt.note_disconnected(DisconnectReason::ClosedByPeer),
          "welcomed disconnect is not a connect failure");
+  expect(!attempt.active() && attempt.welcomed(),
+         "a welcomed attempt is finished, not still in progress");
 
   RttTracker rtt;
   rtt.note_ping(kFirstRemotePeer, 1, t0);
@@ -375,6 +415,11 @@ static void test_session_driver() {
   driver.pump();
   expect(std::ranges::contains(handler.log, "packet hi"),
          "driver delivers packet to handler");
+  PeerBook<Side> twice({Side::Left, Side::Left});
+  expect(twice.sides().size() == 1 &&
+             twice.assign(1) == PeerBook<Side>::AssignResult::Assigned &&
+             twice.full(),
+         "a side listed twice is one seat, and it can be full");
   expect(std::ranges::contains(
              handler.log,
              "disconnected " + std::to_string(client_id) + " had-side freed"),

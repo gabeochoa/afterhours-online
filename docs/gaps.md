@@ -108,9 +108,8 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
-Update (draft): `session.h` proposes the ECS-free seam
-(`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
-build the native plugin on it, or stay transport-only.
+Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
+`SessionDriver`) the optional adapter builds on.
 
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
@@ -128,7 +127,7 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
 `codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
 timing/buffer half. Still open: DNS resolution (item 4).
 
@@ -137,6 +136,12 @@ Update (draft): `AdaptiveInterpolationDelay` and `input_ack.h`
 stays in the game.
 
 ### 7. Distribution is still a local macOS/Homebrew build
+
+Resolution (pending first tag): CI builds static GNS + deps on
+macOS arm64, Linux x64, and Windows x64; fetch verifies SHA256, a
+fresh-clone job proves the consumer path, and `docs/distribution.md` has
+the table. No release tag yet; other arches are not built. Original
+evidence follows.
 
 `scripts/build-gns.sh` is the only acquisition path. It clones GNS
 `v1.6.1`, assumes CMake and Homebrew protobuf/Abseil/OpenSSL paths,
