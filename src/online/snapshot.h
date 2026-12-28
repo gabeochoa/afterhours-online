@@ -49,7 +49,8 @@ public:
     T value;
   };
 
-  explicit SnapshotBuffer(std::size_t capacity = 32) : capacity(capacity) {}
+  explicit SnapshotBuffer(std::size_t capacity = 32)
+      : capacity(std::max<std::size_t>(capacity, 1)) {}
 
   bool push(std::uint64_t tick, T value) {
     if (!entries.empty() && tick <= entries.back().tick) {
@@ -63,26 +64,34 @@ public:
     return true;
   }
 
+  // A query, not a cursor: sampling never drops history, so a HUD or a
+  // replay can ask for an older tick after a newer one.
   template <typename Lerp>
-  [[nodiscard]] std::optional<T> sample(std::uint64_t target, Lerp &&lerp) {
+  [[nodiscard]] std::optional<T> sample(std::uint64_t target,
+                                        Lerp &&lerp) const {
     if (entries.empty())
       return std::nullopt;
-    while (entries.size() > 2 && entries[1].tick <= target)
-      entries.pop_front();
-    if (entries.size() == 1 || entries.front().tick >= target)
+    if (target <= entries.front().tick)
       return entries.front().value;
     if (target >= entries.back().tick)
       return entries.back().value;
-    const Entry &a = entries[0]; // pruning left the bracketing pair first
-    const Entry &b = entries[1];
-    return lerp(a.value, b.value,
-                static_cast<float>(target - a.tick) /
-                    static_cast<float>(b.tick - a.tick));
+    for (std::size_t i = 1; i < entries.size(); ++i) {
+      if (entries[i].tick < target)
+        continue;
+      if (entries[i].tick == target)
+        return entries[i].value;
+      const Entry &a = entries[i - 1];
+      const Entry &b = entries[i];
+      return lerp(a.value, b.value,
+                  static_cast<float>(target - a.tick) /
+                      static_cast<float>(b.tick - a.tick));
+    }
+    return entries.back().value;
   }
 
   template <typename Lerp>
   [[nodiscard]] std::optional<T> sample_delayed(std::uint64_t delay_ticks,
-                                                Lerp &&lerp) {
+                                                Lerp &&lerp) const {
     if (entries.empty())
       return std::nullopt;
     const std::uint64_t newest = entries.back().tick;

@@ -1,6 +1,12 @@
 #pragma once
 
 // Sequences start at 1; dropped() counts outage loss.
+//
+// The ack is cumulative, and saying so matters: when a receiver applies
+// sequence 5 after 1, ack() is 5 and the sender retires 2-4 unapplied.
+// Inputs older than the redundancy a packet affords are abandoned, not
+// eventually delivered -- a press that old would arrive as history.
+// apply() expects entries oldest first, which is for_send()'s order.
 
 #include <algorithm>
 #include <cstddef>
