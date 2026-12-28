@@ -33,7 +33,39 @@ static bool listen_eventually(GnsTransport &server, std::uint16_t port) {
   return false;
 }
 
+static std::uint16_t listen_scanning(GnsTransport &transport,
+                                     std::uint16_t base) {
+  for (std::uint16_t port = base; port < base + 40; ++port)
+    if (transport.listen(port))
+      return port;
+  return 0;
+}
+
 int main() {
+  // Concurrent lifecycle, from the pharmasea twin of this change (#22).
+  // An anchor avoids rapid GNS Kill/Init cycles, which assert inside GNS.
+  {
+    GnsTransport anchor;
+    check(listen_scanning(anchor, 28200) != 0, "anchor listens");
+    std::atomic<int> lifecycle_failures = 0;
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 6; ++t)
+      threads.emplace_back([&, t] {
+        for (int round = 0; round < 8; ++round) {
+          GnsTransport transport;
+          if (!listen_scanning(
+                  transport,
+                  static_cast<std::uint16_t>(28300 + t * 50 + round)))
+            lifecycle_failures++;
+          (void)transport.poll();
+          transport.close();
+        }
+      });
+    for (auto &thread : threads)
+      thread.join();
+    check(lifecycle_failures == 0, "concurrent listen/close rounds");
+  }
+
   std::uint16_t port = 0;
   for (std::uint16_t candidate = 28060; candidate < 28100; ++candidate) {
     GnsTransport probe;

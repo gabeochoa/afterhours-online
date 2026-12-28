@@ -54,7 +54,8 @@ bool GnsTransport::is_open() const {
 }
 void GnsTransport::set_local_peer_id(PeerId peer) {
   std::lock_guard lock(detail::gns_mutex());
-  impl_->local_id = peer;
+  if (!impl_->server) // a server's id is kServerPeer, not a suggestion
+    impl_->local_id = peer;
 }
 
 std::vector<PeerId> GnsTransport::peers() const {
