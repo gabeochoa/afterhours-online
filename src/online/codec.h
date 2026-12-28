@@ -1,6 +1,6 @@
 #pragma once
 
-// serialize() archives fields only; decode requires exact exhaustion.
+// serialize() fields only; exact exhaustion (docs/wire-evolution.md).
 // The type byte is one byte, so the enum must be too.
 
 #include <concepts>

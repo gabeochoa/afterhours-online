@@ -70,6 +70,8 @@ self-contained preserves the same public header surface either way.
 See `docs/e2e-testing.md` for the full layered strategy, every runner
 option, the setup/failure-mode playbook, and suggested CI tiers.
 
+Wire compatibility is `docs/wire-evolution.md`.
+
 ## Tests, one command
 
 ```sh
