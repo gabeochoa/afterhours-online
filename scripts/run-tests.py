@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Build and run tests: run-tests.py [--gns | --gns-smoke]."""
+
+import argparse
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WINDOWS = sys.platform == "win32"
+
+
+def run(command: list[str]) -> None:
+    print("+", " ".join(shlex.quote(part) for part in command), flush=True)
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
+def gns_archives() -> list[str]:
+    result = subprocess.run(["sh", "scripts/gns-link-line.sh"], cwd=ROOT,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit(result.stderr.strip() or "gns-link-line failed")
+    return shlex.split(result.stdout)
+
+
+def compile_test(name: str, sources: list[str], out: Path,
+                 gns: bool = False, link_gns: bool = True,
+                 defines: list[str] | None = None) -> Path:
+    binary = out / (name + ".exe" if WINDOWS else name)
+    defines = defines or []
+    if WINDOWS:
+        command = ["cl", "/nologo", "/std:c++latest", "/EHsc", "/MT",
+                   "/W3", "/WX", "/O2", *[f"/D{d}" for d in defines]]
+        if gns:
+            command.append(f"/I{ROOT / 'vendor' / 'gns' / 'include'}")
+        command += sources + [f"/Fe:{binary}", f"/Fo:{out}/"]
+        if gns and link_gns:
+            command += ["/link", *gns_archives()]
+        elif gns:  # headers only; resolve.h still wants the socket library
+            command += ["/link", "ws2_32.lib"]
+    else:
+        cxx = os.environ.get("CXX", "clang++" if sys.platform == "darwin" else "c++")
+        command = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Wpedantic",
+                   "-Werror",
+                   # -O0: GCC 13 -O1 false-positives in libstdc++ variant.
+                   "-O0", "-pthread", *[f"-D{d}" for d in defines]]
+        if gns:
+            command.append(f"-I{ROOT / 'vendor' / 'gns' / 'include'}")
+        command += sources
+        if gns and link_gns:
+            command += gns_archives()
+        command += ["-o", str(binary)]
+    run(command)
+    return binary
+
+
+def compile_and_run(name: str, sources: list[str], out: Path,
+                    args: list[str] | None = None, **kwargs) -> Path:
+    binary = compile_test(name, sources, out, **kwargs)
+    run([str(binary), *(args or [])])
+    return binary
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--gns", action="store_true",
+                       help="also run every real-UDP GNS test")
+    modes.add_argument("--gns-smoke", action="store_true",
+                       help="also run only the GNS loopback smoke test "
+                            "(the fresh-clone job: the artifact, not the suite)")
+    parser.add_argument("--out", default=str(ROOT / "build-tests"))
+    options = parser.parse_args()
+    out = Path(options.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    run([sys.executable, "tests/test_distribution_scripts.py"])
+    compile_and_run("online-core-test", ["tests/online_core_test.cpp"], out)
+    compile_and_run("online-adaptive-ack-test",
+                    ["tests/online_adaptive_ack_test.cpp"], out)
+    compile_and_run("online-rollback-test",
+                    ["tests/online_rollback_test.cpp"], out)
+    compile_and_run("online-handshake-test",
+                    ["tests/online_handshake_test.cpp"], out)
+    compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"], out,
+                    args=["--backend=local"])
+    if options.gns or options.gns_smoke:
+        compile_and_run("online-gns-test",
+                        ["tests/online_gns_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True)
+    if options.gns:
+        compile_and_run("online-e2e-gns-test",
+                        ["tests/online_e2e_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True, defines=["ONLINE_E2E_WITH_GNS"],
+                        args=["--backend=gns"])
+        compile_and_run("online-gns-bye-test",
+                        ["tests/online_gns_bye_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True)
+    print("run-tests: all selected tests passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

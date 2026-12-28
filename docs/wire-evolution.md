@@ -27,7 +27,8 @@ ships, with its rule beside the message and an old-decoder test.
   are refused, not skipped.
 - Enum and `serialize` field order are format; never sort or insert.
 - Bools are 0 or 1. The game checks enum bounds, indices, string limits,
-  and finite floats; decoders enforce container limits before allocating.
+  and finite floats. `WireIn` bounds one container to 1 MiB before
+  allocating, and `decode_typed` reads anything worse as malformed.
 - Little-endian always, via `zpp_serialize.h` or `serialize.h`. Container
   and length encodings are contracts: a vendored zpp upgrade must pass the
   golden bytes unchanged or change the label.

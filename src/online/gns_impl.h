@@ -476,6 +476,11 @@ struct GnsTransport::Impl final : detail::GnsImplBase {
     }
     case k_ESteamNetworkingConnectionState_ClosedByPeer:
     case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
+      // A reliable Bye sent before the drop is already in the receive
+      // queue. Drain it now, while the maps still name its sender:
+      // poll() runs callbacks first, so a client that was not polling
+      // would otherwise be told "closed" and never see why.
+      drain_messages();
       std::fprintf(stderr, "[gns] connection ended: reason %d: %s\n",
                    info->m_info.m_eEndReason, info->m_info.m_szEndDebug);
       detail::gns_conn_registry().erase(info->m_hConn);
