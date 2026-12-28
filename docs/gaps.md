@@ -111,6 +111,9 @@ dependency-free.
 Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
 `SessionDriver`) the optional adapter builds on.
 
+Update: `handshake.h` adds `HandshakeServer<Side, Hello>` over the
+session's PeerBook.
+
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 
 The library provides transport, serialization, a sequence envelope for

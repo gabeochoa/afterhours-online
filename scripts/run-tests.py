@@ -82,6 +82,8 @@ def main() -> int:
                     ["tests/online_adaptive_ack_test.cpp"], out)
     compile_and_run("online-rollback-test",
                     ["tests/online_rollback_test.cpp"], out)
+    compile_and_run("online-handshake-test",
+                    ["tests/online_handshake_test.cpp"], out)
     compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"], out,
                     args=["--backend=local"])
     if options.gns or options.gns_smoke:
@@ -93,6 +95,9 @@ def main() -> int:
                         ["tests/online_e2e_test.cpp", "src/online/gns.cpp"],
                         out, gns=True, defines=["ONLINE_E2E_WITH_GNS"],
                         args=["--backend=gns"])
+        compile_and_run("online-gns-bye-test",
+                        ["tests/online_gns_bye_test.cpp", "src/online/gns.cpp"],
+                        out, gns=True)
     print("run-tests: all selected tests passed")
     return 0
 
