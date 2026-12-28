@@ -200,7 +200,7 @@ struct OnlineSendSystem : System<ProvidesOnlineSession<Side>> {
 
 template <typename Side = int> struct OnlinePlugin {
   Transport *transport = nullptr;
-  std::vector<Side> sides;
+  std::vector<Side> sides = {};
 
   void install(PluginContext &ctx) const {
     auto &session = ctx.ensure_singleton<ProvidesOnlineSession<Side>>();
