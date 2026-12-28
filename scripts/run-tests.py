@@ -93,8 +93,9 @@ def main() -> int:
     for cap in ("2", "6"):
         run([str(e2e), "--backend=local", f"--max-peers={cap}",
              "--scenario=capacity_and_extra_client,simultaneous_clients"])
-    compile_and_run("online-soak-test", ["tests/online_soak_test.cpp"], out,
-                    args=["--rounds", "50"])
+    soak = compile_test("online-soak-test", ["tests/online_soak_test.cpp"], out)
+    run([str(soak), "--self-test"])
+    run([str(soak), "--rounds", "50"])
     if options.gns or options.gns_smoke:
         compile_and_run("online-gns-test",
                         ["tests/online_gns_test.cpp", "src/online/gns.cpp"],

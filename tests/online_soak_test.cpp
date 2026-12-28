@@ -4,7 +4,9 @@
 #include "../src/online/gns.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -14,6 +16,19 @@
 #include <thread>
 #include <variant>
 #include <vector>
+
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+#else
+#include <unistd.h>
+#endif
 
 using namespace afterhours::online;
 using namespace std::chrono_literals;
@@ -26,7 +41,97 @@ struct Options {
   double seconds = 0.0;
   int messages = 10;
   std::uint16_t port_base = 28170;
+  double max_slope_mb_per_1000 = -1.0; // negative: report only
 };
+
+// Resident, not virtual: an untouched arena is not a leak.
+std::size_t resident_bytes() {
+#if defined(__APPLE__)
+  mach_task_basic_info info{};
+  mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+                reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+    return 0;
+  return static_cast<std::size_t>(info.resident_size);
+#elif defined(_WIN32)
+  PROCESS_MEMORY_COUNTERS counters{};
+  if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+    return 0;
+  return counters.WorkingSetSize;
+#else
+  if (std::FILE *f = std::fopen("/proc/self/statm", "r")) {
+    long total = 0, resident = 0;
+    const int read = std::fscanf(f, "%ld %ld", &total, &resident);
+    std::fclose(f);
+    if (read == 2 && resident > 0)
+      return static_cast<std::size_t>(resident) *
+             static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  }
+  return 0;
+#endif
+}
+
+// Zero also means too few samples; gate callers check the count.
+double regression_slope(const std::vector<std::pair<double, double>> &samples) {
+  if (samples.size() < 2)
+    return 0.0;
+  double mean_x = 0, mean_y = 0;
+  for (const auto &[x, y] : samples) {
+    mean_x += x;
+    mean_y += y;
+  }
+  mean_x /= static_cast<double>(samples.size());
+  mean_y /= static_cast<double>(samples.size());
+  double numerator = 0, denominator = 0;
+  for (const auto &[x, y] : samples) {
+    numerator += (x - mean_x) * (y - mean_y);
+    denominator += (x - mean_x) * (x - mean_x);
+  }
+  return denominator == 0.0 ? 0.0 : numerator / denominator;
+}
+
+// After a warmup tenth (at least ten rounds). No fallback to the
+// warmup samples: a gate that quietly grades warmup is not a gate.
+std::vector<std::pair<double, double>>
+graded_samples(const std::vector<std::pair<double, double>> &samples,
+               int rounds) {
+  const double warmup = std::max(10.0, rounds * 0.1);
+  std::vector<std::pair<double, double>> out;
+  for (const auto &sample : samples)
+    if (sample.first > warmup)
+      out.push_back(sample);
+  return out;
+}
+
+int self_test() {
+  int failures = 0;
+  auto check = [&](bool cond, const char *what) {
+    if (!cond) {
+      ++failures;
+      std::printf("  FAIL: %s\n", what);
+    }
+  };
+  std::vector<std::pair<double, double>> leak;
+  for (int round = 0; round <= 1000; round += 50)
+    leak.emplace_back(round, 50.0 + round * 0.01 + (round % 150 == 0 ? 0.4 : -0.2));
+  check(std::abs(regression_slope(leak) * 1000 - 10.0) < 0.5,
+        "a steady climb slopes at its rate through noise");
+  std::vector<std::pair<double, double>> arena{{0, 50.0}, {50, 70.0}};
+  for (int round = 100; round <= 1000; round += 50)
+    arena.emplace_back(round, 70.0);
+  check(regression_slope(arena) > 0.0 &&
+            regression_slope(graded_samples(arena, 1000)) == 0.0,
+        "one warmup step is not a climb, once warmup is dropped");
+  check(graded_samples({{10, 1}, {20, 2}}, 20).size() == 1,
+        "a short run has too few graded samples, and says so by count");
+  check(regression_slope({{0, 50}, {1000, 50}}) == 0.0, "flat is flat");
+  check(regression_slope({{0, 50}}) == 0.0, "one sample carries no slope");
+  check(resident_bytes() > 0, "this platform reports a resident size");
+  std::printf("soak memory self-test: %s (resident %.1f MB)\n",
+              failures == 0 ? "passed" : "FAILURES",
+              resident_bytes() / 1048576.0);
+  return failures == 0 ? 0 : 1;
+}
 
 bool pump_until(const std::vector<Transport *> &transports,
                 const std::function<bool()> &done,
@@ -53,6 +158,9 @@ bool pump_until(const std::vector<Transport *> &transports,
 
 int main(int argc, char *argv[]) {
   Options options;
+  for (int i = 1; i < argc; ++i)
+    if (std::string(argv[i]) == "--self-test")
+      return self_test();
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string key = argv[i];
     if (key == "--backend")
@@ -63,6 +171,8 @@ int main(int argc, char *argv[]) {
       options.seconds = std::atof(argv[i + 1]);
     else if (key == "--messages")
       options.messages = std::atoi(argv[i + 1]);
+    else if (key == "--max-slope-mb-per-1000-rounds")
+      options.max_slope_mb_per_1000 = std::atof(argv[i + 1]);
     else if (key == "--port-base")
       options.port_base = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
     else {
@@ -109,6 +219,13 @@ int main(int argc, char *argv[]) {
   long long reliable = 0;
   long long unreliable_seen = 0;
   int round = 0;
+  std::vector<std::pair<double, double>> memory_samples;
+  auto sample_memory = [&] {
+    if (!memory_samples.empty() && memory_samples.back().first == round)
+      return; // the final sample is not a second vote for the last round
+    if (const std::size_t resident = resident_bytes())
+      memory_samples.emplace_back(round, resident / 1048576.0);
+  };
   while (true) {
     if (options.seconds > 0.0) {
       if (std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -194,7 +311,10 @@ int main(int argc, char *argv[]) {
                    left);
       return 1;
     }
+    if (round % 10 == 0)
+      sample_memory();
   }
+  sample_memory();
 
   const double elapsed =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
@@ -203,5 +323,30 @@ int main(int argc, char *argv[]) {
               "%lld unreliable seen, %.2fs\n",
               options.backend.c_str(), round, reliable, unreliable_seen,
               elapsed);
-  return round > 0 ? 0 : 1;
+  if (round == 0)
+    return 1;
+  const std::vector<std::pair<double, double>> graded =
+      graded_samples(memory_samples, round);
+  const double slope = regression_slope(graded) * 1000.0;
+  if (!memory_samples.empty())
+    std::printf("  resident: %.1f MB at round %.0f, %.1f MB at round %.0f, "
+                "slope %+.3f MB per 1000 rounds over %d samples\n",
+                memory_samples.front().second, memory_samples.front().first,
+                memory_samples.back().second, memory_samples.back().first,
+                slope, (int)graded.size());
+  if (options.max_slope_mb_per_1000 >= 0.0) {
+    if (graded.size() < 3) {
+      std::fprintf(stderr, "memory gate asked for, but %d samples cannot "
+                           "carry a slope\n",
+                   (int)graded.size());
+      return 1;
+    }
+    if (slope > options.max_slope_mb_per_1000) {
+      std::fprintf(stderr, "resident slope %+.3f MB per 1000 rounds exceeds "
+                           "%.3f\n",
+                   slope, options.max_slope_mb_per_1000);
+      return 1;
+    }
+  }
+  return 0;
 }

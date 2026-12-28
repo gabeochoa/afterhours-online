@@ -10,11 +10,13 @@ transport/API level and should not grow game-specific packet schemas.
 
 ## Current surface
 
-- Header-only `core.h`, `serialize.h`, `local.h`, `online.h`, and
-  optional `testing.h`.
-- Standalone GNS through one opt-in translation unit, `gns.cpp`.
-- No ECS dependency in the core. A game supplies its own session state,
-  handshake, snapshots, menus, and HUD.
+- Header-only core, codecs, local transport, endpoint/session,
+  handshake, snapshot/input bookkeeping, and optional `testing.h`;
+  `ecs.h` is the one header that includes Afterhours.
+- Standalone GNS through one opt-in translation unit, `gns.cpp`, with
+  CI-built static artifacts for macOS arm64, Linux x64, and Windows x64.
+- No ECS dependency in the core. Schemas, authority, menus, and HUD
+  stay in the game.
 - Local and GNS transports share one event model: `Connected`,
   `Disconnected`, and opaque `Packet`s over reliable, unreliable, and
   unreliable-no-delay channels.
@@ -368,14 +370,17 @@ revisit separating lifetime/registry state from endpoint logic then.
 
 ## Test evidence limits
 
-Covered: codec/local units, a 27-scenario transport contract matrix
-over Local and real GNS loopback, fault injection above the transport,
-and Pumpkin Beachball's multi-process game scenarios.
+Covered, in CI on macOS, Linux, and Windows: header units, a
+27-scenario transport contract matrix over Local and real GNS
+loopback, DNS and IPv6, threads, bound ports, wire loss and firewall
+shapes through the fault proxy, a CI-sized soak with a memory slope,
+static artifacts and a fresh clone, and the ECS adapter against a
+pinned Afterhours. Pumpkin Beachball adds multi-process game scenarios.
 
 Not covered: another physical machine, a real LAN or public internet
-path, NAT, Windows/Linux artifacts, and Steam. Wire loss, firewall
-shapes, and soak have code; a real NAT/firewall and an hours-long run
-still need manual/nightly evidence. Playbook: `docs/e2e-testing.md`.
+path, NAT, global IPv6, Steam, and an hours-long soak -- the slope has
+a gate, but nobody has scheduled the night it needs. Playbook:
+`docs/e2e-testing.md`.
 
 ## Checked: not gaps
 
