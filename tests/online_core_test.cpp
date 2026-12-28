@@ -253,7 +253,7 @@ static void test_local_capacity() {
     auto event = parked.poll();
     const auto *gone =
         event ? std::get_if<Disconnected>(&*event) : nullptr;
-    expect(gone && gone->reason == DisconnectReason::Rejected,
+    expect(gone && gone->reason == DisconnectReason::ServerFull,
            "a parked accept into a full server is a capacity refusal");
     seated.close();
     LocalTransport next(hub);
