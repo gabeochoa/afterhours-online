@@ -341,9 +341,13 @@ static void test_endpoint_and_connect_helpers() {
   expect(timeout && *timeout == "Connect failed: no welcome from server",
          "connect attempt deadline maps to welcome timeout");
   attempt.begin(t0);
-  const auto rejected = attempt.note_disconnected(DisconnectReason::Rejected);
+  const auto rejected = attempt.note_disconnected(DisconnectReason::ServerFull);
   expect(rejected && *rejected == "Connect failed: server full",
-         "connect attempt maps rejection to server full");
+         "connect attempt maps capacity to server full");
+  attempt.begin(t0);
+  const auto refused = attempt.note_disconnected(DisconnectReason::Rejected);
+  expect(refused && *refused != "Connect failed: server full",
+         "a policy refusal is not reported as a full server");
   attempt.begin(t0);
   attempt.note_welcomed();
   expect(!attempt.note_disconnected(DisconnectReason::ClosedByPeer),
@@ -426,6 +430,40 @@ static void test_session_driver() {
          "driver frees side before disconnect callback");
 }
 
+static void test_local_topology() {
+  auto hub = std::make_shared<LocalHub>();
+  LocalTransport server(hub);
+  expect(server.listen(7777), "topology server listens");
+  LocalTransport a(hub), b(hub);
+  expect(a.connect("local", 7777) && b.connect("local", 7777),
+         "two clients connect");
+  expect(!a.disconnect(b.local_peer_id()),
+         "a client cannot drop another client");
+  expect(b.send(kServerPeer, bytes_from("still here"), Channel::Reliable),
+         "and the other client is untouched");
+  expect(a.disconnect(kServerPeer), "a client can leave");
+  expect(!a.send(kServerPeer, bytes_from("gone"), Channel::Reliable),
+         "a departed client cannot send");
+
+  server.close();
+  LocalTransport next(hub);
+  expect(next.listen(7777), "a new server takes the hub");
+  expect(!b.send(kServerPeer, bytes_from("zombie"), Channel::Reliable),
+         "the old server's client cannot send to the new one");
+  expect(!next.broadcast(bytes_from("anybody"), Channel::Reliable),
+         "and the new server inherited nobody");
+
+  LocalTransport replacement(hub);
+  next.set_admission_policy([&](const AdmissionRequest &) {
+    next.close();
+    (void)replacement.listen(7777);
+    return AdmissionDecision::accept();
+  });
+  LocalTransport late(hub);
+  expect(!late.connect("local", 7777),
+         "a policy answered for a server that no longer exists");
+}
+
 int main() {
   test_codec();
   test_snapshot_buffer_and_rate_gate();
@@ -434,6 +472,7 @@ int main() {
   test_session_driver();
   test_local_transport();
   test_local_disconnect_peer();
+  test_local_topology();
   test_testing_sequence_envelope();
   test_testing_fault_transport();
   expect(protocol_hash("slime-v1") == protocol_hash("slime-v1"),

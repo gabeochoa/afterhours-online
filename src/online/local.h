@@ -11,6 +11,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "core.h"
 
@@ -25,8 +26,14 @@ struct LocalHub {
 
   mutable std::mutex mutex;
   std::map<PeerId, std::shared_ptr<Inbox>> inboxes;
+  std::map<PeerId, std::shared_ptr<Inbox>> parked;
+  AdmissionPolicy admission_policy;
+  std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
   bool has_server = false;
+  // Which server this is. A policy runs unlocked, and the server that
+  // asked it may be gone -- or replaced -- by the time it answers.
+  std::uint64_t generation = 0;
 };
 
 class LocalTransport final : public Transport {
@@ -36,7 +43,7 @@ public:
 
   ~LocalTransport() override { close(); }
 
-  bool listen(std::uint16_t) override {
+  bool listen(std::uint16_t port) override {
     if (!hub_ || open_)
       return false;
     std::lock_guard lock(hub_->mutex);
@@ -44,7 +51,10 @@ public:
       return false;
     inbox = std::make_shared<LocalHub::Inbox>();
     hub_->inboxes[kServerPeer] = inbox;
+    hub_->admission_policy = admission_policy;
+    hub_->listen_port = port;
     hub_->has_server = true;
+    ++hub_->generation;
     local_id_ = kServerPeer;
     server_ = true;
     open_ = true;
@@ -54,40 +64,115 @@ public:
   bool connect(std::string_view, std::uint16_t) override {
     if (!hub_ || open_)
       return false;
-    PeerId assigned = kInvalidPeer;
-    {
-      std::lock_guard lock(hub_->mutex);
-      if (!hub_->has_server)
-        return false;
-      assigned = hub_->next_peer_id++;
-      inbox = std::make_shared<LocalHub::Inbox>();
-      hub_->inboxes[assigned] = inbox;
-    }
-    local_id_ = assigned;
+    const auto snapshot = admission_snapshot();
+    if (!snapshot)
+      return false;
+    const AdmissionDecision decision =
+        detail::evaluate_admission(snapshot->policy, snapshot->request);
+    if (decision.kind == AdmissionDecision::Kind::Reject)
+      return false;
+
+    std::lock_guard lock(hub_->mutex);
+    if (!hub_->has_server || hub_->generation != snapshot->generation)
+      return false;
+    local_id_ = hub_->next_peer_id++;
+    inbox = std::make_shared<LocalHub::Inbox>();
     server_ = false;
     open_ = true;
-    push_to(kServerPeer, Connected{assigned});
-    push_to(assigned, Connected{kServerPeer});
+    if (decision.kind == AdmissionDecision::Kind::Park) {
+      hub_->parked[local_id_] = inbox;
+    } else {
+      hub_->inboxes[local_id_] = inbox;
+      // Under the hub lock: announcing after it could queue Connected
+      // behind the Disconnected of a server that closed meanwhile.
+      announce_connected_locked(local_id_);
+    }
     return true;
+  }
+
+  void set_admission_policy(AdmissionPolicy policy) override {
+    Transport::set_admission_policy(std::move(policy));
+    if (hub_ && server_) {
+      std::lock_guard lock(hub_->mutex);
+      hub_->admission_policy = admission_policy;
+    }
+  }
+
+  [[nodiscard]] std::size_t parked_admissions() const override {
+    if (!hub_ || !server_)
+      return 0;
+    std::lock_guard lock(hub_->mutex);
+    return hub_->parked.size();
+  }
+
+  void retry_parked_admissions() override {
+    if (!hub_ || !server_ || !open_)
+      return;
+    std::map<PeerId, std::shared_ptr<LocalHub::Inbox>> waiting;
+    {
+      std::lock_guard lock(hub_->mutex);
+      waiting = hub_->parked;
+    }
+    for (const auto &[peer, inbox] : waiting) {
+      const auto snapshot = admission_snapshot();
+      if (!snapshot)
+        return;
+      const AdmissionDecision decision =
+          detail::evaluate_admission(snapshot->policy, snapshot->request);
+      if (decision.kind == AdmissionDecision::Kind::Park)
+        continue;
+      std::lock_guard lock(hub_->mutex);
+      if (!hub_->has_server || hub_->generation != snapshot->generation)
+        return;
+      if (!hub_->parked.erase(peer))
+        continue;
+      if (decision.kind == AdmissionDecision::Kind::Accept) {
+        hub_->inboxes[peer] = inbox;
+        announce_connected_locked(peer);
+      } else {
+        end_parked(inbox, DisconnectReason::Rejected);
+      }
+    }
   }
 
   void close() override {
     if (!open_ || !hub_)
       return;
     const PeerId closing = local_id_;
+    const bool was_server = server_;
     open_ = false;
+    std::vector<std::shared_ptr<LocalHub::Inbox>> orphaned;
+    bool was_parked = false;
     {
       std::lock_guard lock(hub_->mutex);
-      hub_->inboxes.erase(closing);
-      if (server_)
+      if (was_server) {
         hub_->has_server = false;
+        hub_->admission_policy = {};
+        ++hub_->generation;
+        // Clients go too. Leaving them in the hub let the next server
+        // inherit peers it never accepted, who could still send to it.
+        for (const auto &[peer, held] : hub_->inboxes)
+          if (peer != kServerPeer)
+            orphaned.push_back(held);
+        for (const auto &[peer, held] : hub_->parked) {
+          (void)peer;
+          orphaned.push_back(held);
+        }
+        hub_->inboxes.clear();
+        hub_->parked.clear();
+      } else {
+        hub_->inboxes.erase(closing);
+        was_parked = hub_->parked.erase(closing);
+      }
     }
-    bool announce = true;
+    for (const auto &held : orphaned)
+      end_parked(held, DisconnectReason::ClosedByPeer);
+    bool announce = !was_parked;
     if (inbox) {
       std::lock_guard lock(inbox->mutex);
-      announce = !inbox->removed;
+      announce = announce && !inbox->removed;
     }
-    if (announce)
+    if (announce && !was_server)
       notify_all(Disconnected{closing, DisconnectReason::ClosedByPeer},
                  closing);
     inbox.reset();
@@ -98,11 +183,41 @@ public:
   bool disconnect(PeerId peer) override {
     if (!open_ || !hub_ || peer == local_id_)
       return false;
+    if (!server_) {
+      // A client can only leave. Without this it could drop another
+      // client, or the server's inbox out from under a live server.
+      if (peer != kServerPeer)
+        return false;
+      std::shared_ptr<LocalHub::Inbox> host;
+      {
+        std::lock_guard lock(hub_->mutex);
+        const bool seated = hub_->inboxes.erase(local_id_) != 0;
+        if (!seated && hub_->parked.erase(local_id_) == 0)
+          return false;
+        if (seated) {
+          const auto it = hub_->inboxes.find(kServerPeer);
+          if (it != hub_->inboxes.end())
+            host = it->second;
+        }
+      }
+      if (host) {
+        std::lock_guard lock(host->mutex);
+        host->events.emplace_back(
+            Disconnected{local_id_, DisconnectReason::ClosedByPeer});
+      }
+      if (inbox) {
+        std::lock_guard lock(inbox->mutex);
+        inbox->removed = true;
+        inbox->events.emplace_back(
+            Disconnected{kServerPeer, DisconnectReason::LocalClose});
+      }
+      return true;
+    }
     std::shared_ptr<LocalHub::Inbox> dropped;
     {
       std::lock_guard lock(hub_->mutex);
       auto it = hub_->inboxes.find(peer);
-      if (it == hub_->inboxes.end())
+      if (it == hub_->inboxes.end() || peer == kServerPeer)
         return false;
       dropped = it->second;
       hub_->inboxes.erase(it);
@@ -128,6 +243,11 @@ public:
             Channel channel) override {
     if (!open_ || to == kInvalidPeer || to == local_id_)
       return false;
+    {
+      std::lock_guard lock(hub_->mutex);
+      if (!hub_->inboxes.contains(local_id_))
+        return false;
+    }
     Packet packet;
     packet.from = local_id_;
     packet.payload.assign(payload.begin(), payload.end());
@@ -178,6 +298,41 @@ public:
   }
 
 private:
+  struct AdmissionSnapshot {
+    AdmissionPolicy policy;
+    AdmissionRequest request;
+    std::uint64_t generation = 0;
+  };
+  // Policy and request under the lock; the policy itself runs unlocked.
+  std::optional<AdmissionSnapshot> admission_snapshot() {
+    std::lock_guard lock(hub_->mutex);
+    if (!hub_->has_server)
+      return std::nullopt;
+    AdmissionRequest request;
+    request.in_process = true;
+    request.listen_port = hub_->listen_port;
+    request.connected_peers =
+        hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
+    request.parked_peers = hub_->parked.size();
+    return AdmissionSnapshot{hub_->admission_policy, request,
+                             hub_->generation};
+  }
+  // Hub lock held, both inboxes present.
+  void announce_connected_locked(PeerId peer) {
+    for (const auto &[to, event] :
+         {std::pair{kServerPeer, Event{Connected{peer}}},
+          std::pair{peer, Event{Connected{kServerPeer}}}}) {
+      const auto &held = hub_->inboxes.at(to);
+      std::lock_guard lock(held->mutex);
+      held->events.push_back(event);
+    }
+  }
+  static void end_parked(const std::shared_ptr<LocalHub::Inbox> &inbox,
+                         DisconnectReason reason) {
+    std::lock_guard lock(inbox->mutex);
+    inbox->removed = true;
+    inbox->events.emplace_back(Disconnected{kServerPeer, reason});
+  }
   bool push_to(PeerId to, Event event) {
     std::shared_ptr<LocalHub::Inbox> inbox;
     {

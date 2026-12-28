@@ -58,6 +58,10 @@ public:
   [[nodiscard]] std::vector<PeerId> peers() const;
   [[nodiscard]] std::size_t max_peers() const;
 
+  void set_admission_policy(AdmissionPolicy policy) override;
+  [[nodiscard]] std::size_t parked_admissions() const override;
+  void retry_parked_admissions() override;
+
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
