@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,11 +37,16 @@ public:
     Malformed,
     Rejected,
     Full,
-    SendFailed, // slot returned
+    SendFailed, // a new slot is returned; a duplicate keeps its seat
   };
 
   HandshakeServer(PeerBook<Side> &book, Callbacks callbacks)
-      : book(book), callbacks(std::move(callbacks)) {}
+      : book(book), callbacks(std::move(callbacks)) {
+    if (!this->callbacks.decode_hello || !this->callbacks.encode_welcome ||
+        !this->callbacks.encode_bye)
+      throw std::invalid_argument(
+          "HandshakeServer needs decode_hello, encode_welcome, encode_bye");
+  }
 
   Result handle_hello(Transport &transport, const Packet &packet) {
     return handle_hello(transport, packet.from, packet.payload);
@@ -49,11 +55,17 @@ public:
   Result handle_hello(Transport &transport, PeerId peer,
                       std::span<const std::byte> bytes) {
     if (const auto known = welcomed.find(peer); known != welcomed.end()) {
-      ++duplicate_count;
-      return send_welcome(transport, peer, known->second.side,
-                          known->second.hello)
-                 ? Result::Duplicate
-                 : Result::SendFailed;
+      // The book is the seat's owner. If it no longer seats this peer
+      // there, the record is stale and this is a fresh hello, not a
+      // welcome resent for somebody else's seat.
+      if (book.side_of(peer) == known->second.side) {
+        ++duplicate_count;
+        return send_welcome(transport, peer, known->second.side,
+                            known->second.hello)
+                   ? Result::Duplicate
+                   : Result::SendFailed;
+      }
+      welcomed.erase(known);
     }
 
     const auto hello = callbacks.decode_hello(bytes);
@@ -124,6 +136,7 @@ private:
                     std::string_view reason) {
     if (const auto bytes = callbacks.encode_bye(reason); !bytes.empty())
       (void)transport.send(peer, bytes, Channel::Reliable);
+    (void)book.free_peer(peer);
     (void)transport.disconnect(peer);
   }
 
