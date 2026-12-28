@@ -20,20 +20,21 @@ def start_proxy(target: int, tmp: Path, name: str = "proxy",
     process = subprocess.Popen(
         [sys.executable, str(ROOT / "tools" / "udp_fault_proxy.py"),
          "--target", f"127.0.0.1:{target}", "--ready-file", str(ready),
-         "--stats-file", str(stats), *faults],
+         "--stats-file", str(stats), "--stop-on-stdin-close", *faults],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.STDOUT if capture else None, text=capture)
     deadline = time.monotonic() + 5
     while not ready.exists():
         if time.monotonic() > deadline or process.poll() is not None:
             output = process.stdout.read() if capture else ""
-            process.terminate()
+            process.stdin.close()
             raise RuntimeError(f"{name} proxy did not start: {output}")
         time.sleep(0.01)
     return process, json.loads(ready.read_text())["port"], stats
 
 
 def finish(process, stats_path: Path) -> dict:
-    process.terminate()
+    process.stdin.close()  # terminate() loses the stats on Windows
     process.wait(timeout=5)
     return json.loads(stats_path.read_text())

@@ -213,12 +213,327 @@ static void test_testing_fault_transport() {
          "corrupted sequence packet is rejected");
 }
 
+static void test_local_capacity() {
+  {
+    auto hub = std::make_shared<LocalHub>();
+    LocalTransport server(hub);
+    expect(server.listen(7777), "uncapped server listens");
+    std::vector<std::unique_ptr<LocalTransport>> clients;
+    for (int i = 0; i < 9; ++i) {
+      clients.push_back(std::make_unique<LocalTransport>(hub));
+      expect(clients.back()->connect("local", 7777),
+             "ninth in-process client still connects by default");
+    }
+  }
+  {
+    auto hub = std::make_shared<LocalHub>();
+    LocalTransport server(hub, 1);
+    int asked = 0;
+    bool park_next = false;
+    server.set_admission_policy([&](const AdmissionRequest &request) {
+      ++asked;
+      expect(request.max_peers == 1, "the policy is told the cap");
+      return park_next ? AdmissionDecision::park()
+                       : AdmissionDecision::accept();
+    });
+    expect(server.listen(7777), "capped server listens");
+    LocalTransport parked(hub);
+    park_next = true;
+    expect(parked.connect("local", 7777), "a client can be parked");
+    park_next = false;
+    LocalTransport seated(hub);
+    expect(seated.connect("local", 7777),
+           "parked does not count against capacity");
+    LocalTransport extra(hub);
+    const int asked_before = asked;
+    expect(!extra.connect("local", 7777), "a full server refuses");
+    expect(asked == asked_before,
+           "and does not ask a policy about a connection with no room");
+    server.retry_parked_admissions();
+    auto event = parked.poll();
+    const auto *gone =
+        event ? std::get_if<Disconnected>(&*event) : nullptr;
+    expect(gone && gone->reason == DisconnectReason::ServerFull,
+           "a parked accept into a full server is a capacity refusal");
+    seated.close();
+    LocalTransport next(hub);
+    expect(next.connect("local", 7777), "a freed slot can be taken");
+  }
+}
+
+namespace session_layer_test {
+struct Snap {
+  float x = 0.f;
+  float y = 0.f;
+};
+static Snap lerp_snap(const Snap &a, const Snap &b, float t) {
+  return {a.x + (b.x - a.x) * t, 42.f};
+}
+enum class Msg : std::uint8_t { Hello = 3, Input = 1 };
+struct Hello {
+  std::uint32_t version = 0;
+  std::uint8_t character = 0;
+};
+constexpr auto serialize(auto &archive, Hello &packet) {
+  return archive(packet.version, packet.character);
+}
+struct Blob {
+  std::vector<std::uint8_t> bytes;
+};
+constexpr auto serialize(auto &archive, Blob &packet) {
+  return archive(packet.bytes);
+}
+}
+
+static void test_snapshot_buffer_and_rate_gate() {
+  using namespace session_layer_test;
+  SnapshotBuffer<Snap> buffer(4);
+  expect(!buffer.sample_delayed(6, lerp_snap), "empty buffer samples nothing");
+  expect(buffer.push(10, {0.f, 1.f}), "first snapshot accepted");
+  expect(buffer.push(12, {20.f, 2.f}), "newer snapshot accepted");
+  expect(!buffer.push(12, {99.f, 9.f}), "duplicate tick rejected");
+  expect(!buffer.push(11, {99.f, 9.f}), "stale tick rejected");
+  expect(buffer.duplicates() == 1 && buffer.stale_dropped() == 1 &&
+             buffer.accepted() == 2,
+         "snapshot push accounting");
+  auto mid = buffer.sample_delayed(1, lerp_snap);
+  expect(mid && mid->x == 10.f && mid->y == 42.f,
+         "interpolation lerps x, takes rest from newer");
+  expect(buffer.push(13, {30.f, 3.f}) && buffer.push(14, {40.f, 4.f}) &&
+             buffer.push(15, {50.f, 5.f}),
+         "fill to capacity");
+  expect(buffer.size() == 4 && buffer.newest_tick() == 15,
+         "capacity bounds buffer, oldest pruned");
+  expect(buffer.sample(13, lerp_snap)->x == 30.f, "sample prunes to bracket");
+  auto past = buffer.sample(999, lerp_snap);
+  expect(past && past->x == 50.f, "no extrapolation past newest");
+  expect(buffer.sample(13, lerp_snap)->x == 30.f && buffer.size() == 4,
+         "sampling is a query: an older tick still answers after a newer one");
+  SnapshotBuffer<Snap> single(0);
+  expect(single.push(1, {1.f, 1.f}) && single.size() == 1,
+         "a zero capacity still holds the newest snapshot");
+  buffer.clear_keeping_newest();
+  expect(buffer.size() == 1 && buffer.newest_tick() == 15,
+         "clear_keeping_newest restarts around freshest");
+
+  using namespace std::chrono_literals;
+  RateGate gate = gate_for_hz(20.0);
+  const auto t0 = RateGate::Clock::time_point{} + 1s;
+  expect(gate.try_take(t0), "rate gate first send allowed");
+  expect(!gate.try_take(t0 + 49ms), "rate gate blocks inside period");
+  expect(gate.try_take(t0 + 50ms), "rate gate opens at period");
+  gate.reset();
+  expect(gate.try_take(t0), "rate gate reset allows immediate send");
+}
+
+static void test_typed_codec() {
+  using namespace session_layer_test;
+  Hello hello{7u, 2u};
+  const auto bytes = encode_typed(Msg::Hello, hello);
+  expect(peek_typed<Msg>(bytes) == Msg::Hello, "typed codec peeks type");
+  const auto back = decode_typed<Msg, Hello>(bytes, Msg::Hello);
+  expect(back && back->version == 7u && back->character == 2u,
+         "typed codec round-trips");
+  expect(!decode_typed<Msg, Hello>(bytes, Msg::Input),
+         "typed codec rejects wrong expected type");
+  auto trailing = bytes;
+  trailing.push_back(std::byte{0});
+  expect(!decode_typed<Msg, Hello>(trailing, Msg::Hello),
+         "typed codec requires exhaustion");
+  auto truncated = bytes;
+  truncated.pop_back();
+  expect(!decode_typed<Msg, Hello>(truncated, Msg::Hello),
+         "typed codec rejects truncated input");
+  expect(!peek_typed<Msg>(std::span<const std::byte>{}),
+         "typed codec peek rejects empty input");
+  // Five bytes claiming a two-gigabyte vector: malformed, not an allocation.
+  const std::vector<std::byte> evil{std::byte{3}, std::byte{0xff},
+                                    std::byte{0xff}, std::byte{0xff},
+                                    std::byte{0x7f}};
+  expect(!decode_typed<Msg, Blob>(evil, Msg::Hello),
+         "a hostile container length is refused before allocating");
+  Blob blob{std::vector<std::uint8_t>(65536, 7)};
+  const auto blob_back =
+      decode_typed<Msg, Blob>(encode_typed(Msg::Hello, blob), Msg::Hello);
+  expect(blob_back && blob_back->bytes.size() == 65536,
+         "a large honest container still round-trips");
+}
+
+static void test_endpoint_and_connect_helpers() {
+  using namespace std::chrono_literals;
+  const auto plain = parse_endpoint("  example.local ", 7777);
+  expect(plain && plain->host == "example.local" && plain->port == 7777 &&
+             !plain->ipv6_literal,
+         "endpoint: bare host gets default port");
+  const auto with_port = parse_endpoint("192.168.1.5:27015", 7777);
+  expect(with_port && with_port->port == 27015, "endpoint: host:port");
+  const auto v6 = parse_endpoint("[2001:db8::1]:9999", 7777);
+  expect(v6 && v6->ipv6_literal && v6->host == "2001:db8::1" &&
+             v6->port == 9999 &&
+             format_endpoint(*v6) == "[2001:db8::1]:9999",
+         "endpoint: bracketed IPv6 round-trips");
+  for (const char *bad : {"2001:db8::1", "bad host!", "host:0", "host:99999",
+                          "host:-1", "[fe80::1%2]", ""})
+    expect(!parse_endpoint(bad, 7777), "endpoint: invalid rejected");
+
+  expect(!parse_endpoint("host", 0), "endpoint: no port and no default");
+  expect(parse_endpoint("host:7777", 0)->port == 7777,
+         "endpoint: a spelled port needs no default");
+
+  ConnectAttempt attempt{12s};
+  const auto t0 = ConnectAttempt::Clock::time_point{} + 1s;
+  attempt.begin(t0);
+  attempt.note_hello_sent();
+  expect(!attempt.poll(t0 + 11s), "connect attempt alive before deadline");
+  const auto timeout = attempt.poll(t0 + 12s);
+  expect(timeout && *timeout == "Connect failed: no welcome from server",
+         "connect attempt deadline maps to welcome timeout");
+  attempt.begin(t0);
+  const auto rejected = attempt.note_disconnected(DisconnectReason::ServerFull);
+  expect(rejected && *rejected == "Connect failed: server full",
+         "connect attempt maps capacity to server full");
+  attempt.begin(t0);
+  const auto refused = attempt.note_disconnected(DisconnectReason::Rejected);
+  expect(refused && *refused != "Connect failed: server full",
+         "a policy refusal is not reported as a full server");
+  attempt.begin(t0);
+  attempt.note_welcomed();
+  expect(!attempt.note_disconnected(DisconnectReason::ClosedByPeer),
+         "welcomed disconnect is not a connect failure");
+  expect(!attempt.active() && attempt.welcomed(),
+         "a welcomed attempt is finished, not still in progress");
+
+  RttTracker rtt;
+  rtt.note_ping(kFirstRemotePeer, 1, t0);
+  const auto sample = rtt.note_pong(kFirstRemotePeer, 1, t0 + 100ms);
+  expect(sample && *sample > 99.f && *sample < 101.f, "rtt sample measured");
+  expect(!rtt.note_pong(kFirstRemotePeer, 1, t0 + 100ms),
+         "duplicate pong ignored (first wins)");
+  const auto smoothed = rtt.rtt_ms(kFirstRemotePeer, t0 + 100ms);
+  expect(smoothed && *smoothed > 99.f, "rtt smoothed value present");
+  expect(!rtt.rtt_ms(kFirstRemotePeer, t0 + 10s), "rtt goes stale");
+
+  EdgeLatch latch;
+  latch.latch(false);
+  expect(!latch.peek(), "edge latch stays clear without press");
+  latch.latch(true);
+  latch.latch(false);
+  expect(latch.consume() && !latch.consume(),
+         "edge latch OR-latches until consumed");
+}
+
+static void test_session_driver() {
+  enum class Side { Left, Right };
+  struct Handler {
+    std::vector<std::string> log;
+    PeerBook<Side> *book = nullptr;
+    void on_connected(const Connected &event) {
+      log.push_back("connected " + std::to_string(event.peer) +
+                    (event.user_data.has_value()
+                         ? " " + std::any_cast<std::string>(event.user_data)
+                         : ""));
+    }
+    void on_packet(const Packet &packet) {
+      log.push_back("packet " + std::string(view_bytes(packet.payload)));
+    }
+    void on_disconnected(PeerId peer, DisconnectReason,
+                         std::optional<Side> side) {
+      log.push_back("disconnected " + std::to_string(peer) +
+                    (side ? " had-side" : " no-side") +
+                    (book && !book->side_of(peer) ? " freed" : " LEAK"));
+    }
+  };
+  auto hub = std::make_shared<LocalHub>();
+  LocalTransport server(hub);
+  server.set_admission_policy([](const AdmissionRequest &) {
+    return AdmissionDecision::accept(std::string("slot-3"));
+  });
+  expect(server.listen(7777), "session-test server listens");
+  LocalTransport client(hub);
+  expect(client.connect("local", 7777), "session-test client connects");
+
+  Handler handler;
+  SessionDriver<Side, Handler> driver(server, {Side::Left, Side::Right},
+                                      handler);
+  handler.book = &driver.book();
+  expect(driver.pump() >= 1, "driver pumps connect event");
+  const PeerId client_id = client.local_peer_id();
+  Side assigned = Side::Right;
+  expect(driver.book().assign(client_id, &assigned) ==
+                 PeerBook<Side>::AssignResult::Assigned &&
+             assigned == Side::Left,
+         "peer book assigns first free side");
+  expect(driver.book().assign(client_id) ==
+             PeerBook<Side>::AssignResult::AlreadyAssigned,
+         "peer book detects duplicate assign");
+  expect(client.send(kServerPeer, bytes_from("hi"), Channel::Reliable),
+         "session-test client sends");
+  driver.pump();
+  client.close();
+  driver.pump();
+  expect(std::ranges::contains(handler.log,
+                               "connected " + std::to_string(client_id) +
+                                   " slot-3"),
+         "driver carries admission data, not just a peer id");
+  expect(std::ranges::contains(handler.log, "packet hi"),
+         "driver delivers packet to handler");
+  PeerBook<Side> twice({Side::Left, Side::Left});
+  expect(twice.sides().size() == 1 &&
+             twice.assign(1) == PeerBook<Side>::AssignResult::Assigned &&
+             twice.full(),
+         "a side listed twice is one seat, and it can be full");
+  expect(std::ranges::contains(
+             handler.log,
+             "disconnected " + std::to_string(client_id) + " had-side freed"),
+         "driver frees side before disconnect callback");
+}
+
+static void test_local_topology() {
+  auto hub = std::make_shared<LocalHub>();
+  LocalTransport server(hub);
+  expect(server.listen(7777), "topology server listens");
+  LocalTransport a(hub), b(hub);
+  expect(a.connect("local", 7777) && b.connect("local", 7777),
+         "two clients connect");
+  expect(!a.disconnect(b.local_peer_id()),
+         "a client cannot drop another client");
+  expect(b.send(kServerPeer, bytes_from("still here"), Channel::Reliable),
+         "and the other client is untouched");
+  expect(a.disconnect(kServerPeer), "a client can leave");
+  expect(!a.send(kServerPeer, bytes_from("gone"), Channel::Reliable),
+         "a departed client cannot send");
+
+  server.close();
+  LocalTransport next(hub);
+  expect(next.listen(7777), "a new server takes the hub");
+  expect(!b.send(kServerPeer, bytes_from("zombie"), Channel::Reliable),
+         "the old server's client cannot send to the new one");
+  expect(!next.broadcast(bytes_from("anybody"), Channel::Reliable),
+         "and the new server inherited nobody");
+
+  LocalTransport replacement(hub);
+  next.set_admission_policy([&](const AdmissionRequest &) {
+    next.close();
+    (void)replacement.listen(7777);
+    return AdmissionDecision::accept();
+  });
+  LocalTransport late(hub);
+  expect(!late.connect("local", 7777),
+         "a policy answered for a server that no longer exists");
+}
+
 int main() {
   test_codec();
+  test_snapshot_buffer_and_rate_gate();
+  test_typed_codec();
+  test_endpoint_and_connect_helpers();
+  test_session_driver();
   test_local_transport();
   test_local_disconnect_peer();
+  test_local_topology();
   test_testing_sequence_envelope();
   test_testing_fault_transport();
+  test_local_capacity();
   expect(protocol_hash("slime-v1") == protocol_hash("slime-v1"),
          "protocol hash stable");
   expect(protocol_hash("slime-v1") != protocol_hash("slime-v2"),

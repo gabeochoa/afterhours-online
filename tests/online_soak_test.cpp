@@ -183,13 +183,17 @@ int main(int argc, char *argv[]) {
     for (auto &client : clients)
       client->close();
     int left = 0;
-    (void)pump_until(
+    if (!pump_until(
         {server.get()}, [&] { return left >= 2; },
         [&](Transport &, const Event &event) {
           if (std::holds_alternative<Disconnected>(event))
             left++;
         },
-        3000ms);
+        3000ms)) {
+      std::fprintf(stderr, "round %d: server saw %d/2 clients leave\n", round,
+                   left);
+      return 1;
+    }
   }
 
   const double elapsed =

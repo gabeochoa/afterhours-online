@@ -7,6 +7,7 @@ from pathlib import Path
 
 from proxy_harness import finish, start_proxy
 CHECKS = 0
+TMP = tempfile.TemporaryDirectory()
 
 
 def check(condition: bool, what: str) -> None:
@@ -43,7 +44,8 @@ class Echo:
 
 
 def run_proxy(echo: Echo, *faults: str):
-    return start_proxy(echo.port, Path(tempfile.mkdtemp()), faults=faults,
+    tmp = Path(tempfile.mkdtemp(dir=TMP.name))
+    return start_proxy(echo.port, tmp, faults=faults,
                        capture=True)
 
 

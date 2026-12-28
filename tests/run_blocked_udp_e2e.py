@@ -24,7 +24,8 @@ def main() -> int:
     parser.add_argument("--binary", required=True)
     args = parser.parse_args()
 
-    tmp = Path(tempfile.mkdtemp())
+    temporary = tempfile.TemporaryDirectory()
+    tmp = Path(temporary.name)
     server_port = free_port()
     proxies = {}
     try:
@@ -42,7 +43,7 @@ def main() -> int:
         print(f"blocked e2e took {time.monotonic() - started:.1f}s")
     finally:
         for process, _ in proxies.values():
-            process.terminate()
+            process.stdin.close()
         for process, _ in proxies.values():
             process.wait(timeout=5)
 

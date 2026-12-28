@@ -26,9 +26,11 @@ def main() -> int:
     faults = [item for name in ("seed", "drop_rate", "latency_ms", "jitter_ms",
                                 "duplicate_rate", "corrupt_rate")
               for item in (f"--{name.replace('_', '-')}", str(getattr(args, name)))]
+    temporary = tempfile.TemporaryDirectory()
+    tmp = Path(temporary.name)
     try:
         proxy, proxy_port, stats = start_proxy(
-            server_port, Path(tempfile.mkdtemp()), faults=faults)
+            server_port, tmp, faults=faults)
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1
