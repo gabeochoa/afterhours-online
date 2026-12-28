@@ -128,12 +128,18 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
 `codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
 timing/buffer half. Still open: adaptive interpolation delay, input
 acknowledgement beyond the edge latch, and DNS resolution (item 4).
 
 ### 7. Distribution is still a local macOS/Homebrew build
+
+Resolution (pending first tag): CI builds static GNS + deps on
+macOS arm64, Linux x64, and Windows x64; fetch verifies SHA256, a
+fresh-clone job proves the consumer path, and `docs/distribution.md` has
+the table. No release tag yet; other arches are not built. Original
+evidence follows.
 
 `scripts/build-gns.sh` is the only acquisition path. It clones GNS
 `v1.6.1`, assumes CMake and Homebrew protobuf/Abseil/OpenSSL paths,
