@@ -108,9 +108,8 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
-Update (draft): `session.h` proposes the ECS-free seam
-(`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
-build the native plugin on it, or stay transport-only.
+Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
+`SessionDriver`) the optional adapter builds on.
 
 ### 6. Snapshot sampling and send pacing are repeated by consumers
 

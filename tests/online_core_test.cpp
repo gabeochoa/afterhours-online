@@ -325,8 +325,12 @@ static void test_endpoint_and_connect_helpers() {
              format_endpoint(*v6) == "[2001:db8::1]:9999",
          "endpoint: bracketed IPv6 round-trips");
   for (const char *bad : {"2001:db8::1", "bad host!", "host:0", "host:99999",
-                          "host:-1", ""})
+                          "host:-1", "[fe80::1%2]", ""})
     expect(!parse_endpoint(bad, 7777), "endpoint: invalid rejected");
+
+  expect(!parse_endpoint("host", 0), "endpoint: no port and no default");
+  expect(parse_endpoint("host:7777", 0)->port == 7777,
+         "endpoint: a spelled port needs no default");
 
   ConnectAttempt attempt{12s};
   const auto t0 = ConnectAttempt::Clock::time_point{} + 1s;
@@ -344,6 +348,8 @@ static void test_endpoint_and_connect_helpers() {
   attempt.note_welcomed();
   expect(!attempt.note_disconnected(DisconnectReason::ClosedByPeer),
          "welcomed disconnect is not a connect failure");
+  expect(!attempt.active() && attempt.welcomed(),
+         "a welcomed attempt is finished, not still in progress");
 
   RttTracker rtt;
   rtt.note_ping(kFirstRemotePeer, 1, t0);
@@ -409,6 +415,11 @@ static void test_session_driver() {
   driver.pump();
   expect(std::ranges::contains(handler.log, "packet hi"),
          "driver delivers packet to handler");
+  PeerBook<Side> twice({Side::Left, Side::Left});
+  expect(twice.sides().size() == 1 &&
+             twice.assign(1) == PeerBook<Side>::AssignResult::Assigned &&
+             twice.full(),
+         "a side listed twice is one seat, and it can be full");
   expect(std::ranges::contains(
              handler.log,
              "disconnected " + std::to_string(client_id) + " had-side freed"),
