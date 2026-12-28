@@ -37,6 +37,7 @@ class Direction:
         self.duplicated = 0
         self.corrupted = 0
         self.forwarded = 0
+        self.started = time.monotonic()
 
     @property
     def drop_rate(self) -> float:
@@ -45,7 +46,10 @@ class Direction:
 
     def transform(self, data: bytes) -> list[tuple[float, bytes]]:
         self.seen += 1
-        if self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
+        blocked = (self.args.block_after_seconds > 0 and
+                   time.monotonic() - self.started >=
+                   self.args.block_after_seconds)
+        if blocked or self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
             self.dropped += 1
             return []
         if data and self.rng.random() < self.args.corrupt_rate:
@@ -88,6 +92,8 @@ def main() -> int:
     parser.add_argument("--corrupt-rate", type=float, default=0.0)
     parser.add_argument("--latency-ms", type=float, default=0.0)
     parser.add_argument("--jitter-ms", type=float, default=0.0)
+    parser.add_argument("--block-after-seconds", type=float, default=0.0,
+                        help="then drop everything")
     parser.add_argument("--ready-file", default="")
     parser.add_argument("--stats-file", default="")
     parser.add_argument("--stop-on-stdin-close", action="store_true",
@@ -99,7 +105,8 @@ def main() -> int:
         value = getattr(args, name)
         if value is not None and not 0.0 <= value <= 1.0:
             parser.error(f"--{name.replace('_', '-')} must be in 0..1")
-    for name in ("drop_first", "latency_ms", "jitter_ms"):
+    for name in ("drop_first", "latency_ms", "jitter_ms",
+                 "block_after_seconds"):
         if getattr(args, name) < 0:
             parser.error(f"--{name.replace('_', '-')} must not be negative")
 

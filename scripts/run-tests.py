@@ -138,6 +138,11 @@ def main() -> int:
                               "src/online/gns.cpp"], out, gns=True)
         run([sys.executable, "tests/run_udp_proxy_e2e.py",
              "--binary", str(proxy)])
+        blocked = compile_test("online-gns-blocked-test",
+                               ["tests/online_gns_blocked_test.cpp",
+                                "src/online/gns.cpp"], out, gns=True)
+        run([sys.executable, "tests/run_blocked_udp_e2e.py",
+             "--binary", str(blocked)])
     print("run-tests: all selected tests passed")
     return 0
 
