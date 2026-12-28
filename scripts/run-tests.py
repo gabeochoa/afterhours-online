@@ -120,6 +120,9 @@ def main() -> int:
         compile_and_run("online-gns-dns-test",
                         ["tests/online_gns_dns_test.cpp", "src/online/gns.cpp"],
                         out, gns=True)
+        compile_and_run("online-gns-ipv6-test",
+                        ["tests/online_gns_ipv6_test.cpp",
+                         "src/online/gns.cpp"], out, gns=True)
         compile_and_run("online-gns-bound-port-test",
                         ["tests/online_gns_bound_port_test.cpp",
                          "src/online/gns.cpp"], out, gns=True)
