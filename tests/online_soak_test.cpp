@@ -20,8 +20,12 @@
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <psapi.h>
+#pragma comment(lib, "psapi.lib")
 #else
 #include <unistd.h>
 #endif
@@ -86,6 +90,19 @@ double regression_slope(const std::vector<std::pair<double, double>> &samples) {
   return denominator == 0.0 ? 0.0 : numerator / denominator;
 }
 
+// After a warmup tenth (at least ten rounds). No fallback to the
+// warmup samples: a gate that quietly grades warmup is not a gate.
+std::vector<std::pair<double, double>>
+graded_samples(const std::vector<std::pair<double, double>> &samples,
+               int rounds) {
+  const double warmup = std::max(10.0, rounds * 0.1);
+  std::vector<std::pair<double, double>> out;
+  for (const auto &sample : samples)
+    if (sample.first > warmup)
+      out.push_back(sample);
+  return out;
+}
+
 int self_test() {
   int failures = 0;
   auto check = [&](bool cond, const char *what) {
@@ -99,11 +116,14 @@ int self_test() {
     leak.emplace_back(round, 50.0 + round * 0.01 + (round % 150 == 0 ? 0.4 : -0.2));
   check(std::abs(regression_slope(leak) * 1000 - 10.0) < 0.5,
         "a steady climb slopes at its rate through noise");
-  std::vector<std::pair<double, double>> arena;
+  std::vector<std::pair<double, double>> arena{{0, 50.0}, {50, 70.0}};
   for (int round = 100; round <= 1000; round += 50)
     arena.emplace_back(round, 70.0);
-  check(regression_slope(arena) == 0.0,
-        "one warmup step is not a climb");
+  check(regression_slope(arena) > 0.0 &&
+            regression_slope(graded_samples(arena, 1000)) == 0.0,
+        "one warmup step is not a climb, once warmup is dropped");
+  check(graded_samples({{10, 1}, {20, 2}}, 20).size() == 1,
+        "a short run has too few graded samples, and says so by count");
   check(regression_slope({{0, 50}, {1000, 50}}) == 0.0, "flat is flat");
   check(regression_slope({{0, 50}}) == 0.0, "one sample carries no slope");
   check(resident_bytes() > 0, "this platform reports a resident size");
@@ -201,6 +221,8 @@ int main(int argc, char *argv[]) {
   int round = 0;
   std::vector<std::pair<double, double>> memory_samples;
   auto sample_memory = [&] {
+    if (!memory_samples.empty() && memory_samples.back().first == round)
+      return; // the final sample is not a second vote for the last round
     if (const std::size_t resident = resident_bytes())
       memory_samples.emplace_back(round, resident / 1048576.0);
   };
@@ -278,13 +300,17 @@ int main(int argc, char *argv[]) {
     for (auto &client : clients)
       client->close();
     int left = 0;
-    (void)pump_until(
+    if (!pump_until(
         {server.get()}, [&] { return left >= 2; },
         [&](Transport &, const Event &event) {
           if (std::holds_alternative<Disconnected>(event))
             left++;
         },
-        3000ms);
+        3000ms)) {
+      std::fprintf(stderr, "round %d: server saw %d/2 clients leave\n", round,
+                   left);
+      return 1;
+    }
     if (round % 10 == 0)
       sample_memory();
   }
@@ -299,13 +325,8 @@ int main(int argc, char *argv[]) {
               elapsed);
   if (round == 0)
     return 1;
-  std::vector<std::pair<double, double>> graded;
-  const double warmup = std::max(10.0, round * 0.1);
-  for (const auto &sample : memory_samples)
-    if (sample.first > warmup)
-      graded.push_back(sample);
-  if (graded.size() < 3)
-    graded = memory_samples;
+  const std::vector<std::pair<double, double>> graded =
+      graded_samples(memory_samples, round);
   const double slope = regression_slope(graded) * 1000.0;
   if (!memory_samples.empty())
     std::printf("  resident: %.1f MB at round %.0f, %.1f MB at round %.0f, "

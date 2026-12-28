@@ -9,6 +9,7 @@ import selectors
 import signal
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -17,7 +18,13 @@ def parse_address(text: str) -> tuple[str, int]:
     host, sep, port = text.rpartition(":")
     if not sep or not host:
         raise argparse.ArgumentTypeError(f"expected host:port, got {text!r}")
-    return host.strip("[]"), int(port)
+    try:
+        number = int(port)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected host:port, got {text!r}")
+    if not 0 <= number <= 65535:
+        raise argparse.ArgumentTypeError(f"port out of range in {text!r}")
+    return host.strip("[]"), number
 
 
 class Direction:
@@ -30,6 +37,7 @@ class Direction:
         self.duplicated = 0
         self.corrupted = 0
         self.forwarded = 0
+        self.started = time.monotonic()
 
     @property
     def drop_rate(self) -> float:
@@ -38,7 +46,10 @@ class Direction:
 
     def transform(self, data: bytes) -> list[tuple[float, bytes]]:
         self.seen += 1
-        if self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
+        blocked = (self.args.block_after_seconds > 0 and
+                   time.monotonic() - self.started >=
+                   self.args.block_after_seconds)
+        if blocked or self.seen <= self.args.drop_first or self.rng.random() < self.drop_rate:
             self.dropped += 1
             return []
         if data and self.rng.random() < self.args.corrupt_rate:
@@ -81,12 +92,23 @@ def main() -> int:
     parser.add_argument("--corrupt-rate", type=float, default=0.0)
     parser.add_argument("--latency-ms", type=float, default=0.0)
     parser.add_argument("--jitter-ms", type=float, default=0.0)
+    parser.add_argument("--block-after-seconds", type=float, default=0.0,
+                        help="then drop everything")
     parser.add_argument("--ready-file", default="")
     parser.add_argument("--stats-file", default="")
+    parser.add_argument("--stop-on-stdin-close", action="store_true",
+                        help="for harnesses: Windows terminate() cannot "
+                             "run a signal handler, so stats would be lost")
     args = parser.parse_args()
-    for name in ("drop_rate", "duplicate_rate", "corrupt_rate"):
-        if not 0.0 <= getattr(args, name) <= 1.0:
+    for name in ("drop_rate", "drop_rate_up", "drop_rate_down",
+                 "duplicate_rate", "corrupt_rate"):
+        value = getattr(args, name)
+        if value is not None and not 0.0 <= value <= 1.0:
             parser.error(f"--{name.replace('_', '-')} must be in 0..1")
+    for name in ("drop_first", "latency_ms", "jitter_ms",
+                 "block_after_seconds"):
+        if getattr(args, name) < 0:
+            parser.error(f"--{name.replace('_', '-')} must not be negative")
 
     family = socket.AF_INET6 if ":" in args.listen[0] else socket.AF_INET
     listener = socket.socket(family, socket.SOCK_DGRAM)
@@ -109,6 +131,11 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    if args.stop_on_stdin_close:
+        def watch_stdin():
+            sys.stdin.buffer.read()
+            stop(None, None)
+        threading.Thread(target=watch_stdin, daemon=True).start()
 
     if args.ready_file:
         # Atomic: callers spin on this file existing.

@@ -16,19 +16,29 @@
 //   set_local_peer_id() (see the Hello/Welcome handshake in the game).
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
+// - Any thread may call any method; destruction/poll order stay caller's.
+//   An admission policy runs under the lock, inside a GNS callback:
+//   keep it fast, query if you like, but never poll, close, retry
+//   parked admissions, or wait for a thread that needs the transport.
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "core.h"
+#include "endpoint.h"
 
 namespace afterhours::online {
 
 class GnsTransport final : public Transport {
 public:
-  GnsTransport();
+  // Capacity is the endpoint's; 0 is refused at listen().
+  static constexpr std::size_t kDefaultMaxPeers = 4;
+
+  explicit GnsTransport(std::size_t max_peers = kDefaultMaxPeers);
   ~GnsTransport() override;
 
   bool listen(std::uint16_t port) override;
@@ -52,6 +62,19 @@ public:
   // Connected peers (server: accepted clients; client: {kServerPeer}
   // once connected). Useful for session bookkeeping and tests.
   [[nodiscard]] std::vector<PeerId> peers() const;
+  [[nodiscard]] std::size_t max_peers() const;
+
+  void set_admission_policy(AdmissionPolicy policy) override;
+  [[nodiscard]] std::size_t parked_admissions() const override;
+  void retry_parked_admissions() override;
+  [[nodiscard]] std::any peer_user_data(PeerId peer) const override;
+  bool set_peer_user_data(PeerId peer, std::any data) override;
+
+  // Set before connect().
+  void set_address_family_policy(AddressFamilyPolicy policy);
+
+  // Why connect() returned false; empty once a connect started.
+  [[nodiscard]] std::string last_connect_error() const;
 
 private:
   struct Impl;
