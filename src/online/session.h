@@ -60,7 +60,9 @@ private:
   std::map<PeerId, Side> by_peer;
 };
 
-// Handler on_connected/on_packet/on_disconnected, after side freed; borrowed transport.
+// Handler: on_connected(const Connected&) -- the whole event, so
+// admission user data is not lost -- on_packet, and on_disconnected
+// after the side is freed. Borrowed transport.
 template <typename Side, typename Handler> class SessionDriver {
 public:
   SessionDriver(Transport &transport, std::vector<Side> sides, Handler &handler)
@@ -71,7 +73,7 @@ public:
     while (auto event = backend.poll()) {
       ++drained;
       if (const auto *connected = std::get_if<Connected>(&*event)) {
-        handler.on_connected(connected->peer);
+        handler.on_connected(*connected);
       } else if (const auto *packet = std::get_if<Packet>(&*event)) {
         handler.on_packet(*packet);
       } else if (const auto *disconnected =

@@ -24,11 +24,17 @@ struct LocalHub {
     bool removed = false; // dropped by a peer: a later close() must not re-announce it
   };
 
+  struct Parked {
+    std::shared_ptr<Inbox> inbox;
+    std::any user_data;
+  };
+
   mutable std::mutex mutex;
   std::map<PeerId, std::shared_ptr<Inbox>> inboxes;
-  std::map<PeerId, std::shared_ptr<Inbox>> parked;
+  std::map<PeerId, Parked> parked;
   AdmissionPolicy admission_policy;
   std::size_t max_peers = 0;
+  std::map<PeerId, std::any> user_data;
   std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
   bool has_server = false;
@@ -90,12 +96,14 @@ public:
     server_ = false;
     open_ = true;
     if (decision.kind == AdmissionDecision::Kind::Park) {
-      hub_->parked[local_id_] = inbox;
+      hub_->parked[local_id_] = {inbox, decision.user_data};
     } else {
       hub_->inboxes[local_id_] = inbox;
+      if (decision.user_data.has_value())
+        hub_->user_data[local_id_] = decision.user_data;
       // Under the hub lock: announcing after it could queue Connected
       // behind the Disconnected of a server that closed meanwhile.
-      announce_connected_locked(local_id_);
+      announce_connected_locked(local_id_, decision.user_data);
     }
     return true;
   }
@@ -118,12 +126,12 @@ public:
   void retry_parked_admissions() override {
     if (!hub_ || !server_ || !open_)
       return;
-    std::map<PeerId, std::shared_ptr<LocalHub::Inbox>> waiting;
+    std::map<PeerId, LocalHub::Parked> waiting;
     {
       std::lock_guard lock(hub_->mutex);
       waiting = hub_->parked;
     }
-    for (const auto &[peer, inbox] : waiting) {
+    for (const auto &[peer, held] : waiting) {
       const auto snapshot = admission_snapshot();
       if (!snapshot)
         return;
@@ -137,14 +145,40 @@ public:
       if (!hub_->parked.erase(peer))
         continue;
       if (decision.kind == AdmissionDecision::Kind::Accept && full_locked()) {
-        end_parked(inbox, DisconnectReason::ServerFull);
+        end_parked(held.inbox, DisconnectReason::ServerFull);
       } else if (decision.kind == AdmissionDecision::Kind::Accept) {
-        hub_->inboxes[peer] = inbox;
-        announce_connected_locked(peer);
+        hub_->inboxes[peer] = held.inbox;
+        const std::any data = decision.user_data.has_value()
+                                  ? decision.user_data
+                                  : held.user_data;
+        if (data.has_value())
+          hub_->user_data[peer] = data;
+        announce_connected_locked(peer, data);
       } else {
-        end_parked(inbox, DisconnectReason::Rejected);
+        end_parked(held.inbox, DisconnectReason::Rejected);
       }
     }
+  }
+
+  [[nodiscard]] std::any peer_user_data(PeerId peer) const override {
+    if (!hub_ || !server_)
+      return {};
+    std::lock_guard lock(hub_->mutex);
+    const auto it = hub_->user_data.find(peer);
+    return it == hub_->user_data.end() ? std::any{} : it->second;
+  }
+
+  bool set_peer_user_data(PeerId peer, std::any data) override {
+    if (!hub_ || !server_ || !open_)
+      return false;
+    std::lock_guard lock(hub_->mutex);
+    if (!hub_->inboxes.contains(peer) || peer == kServerPeer)
+      return false;
+    if (data.has_value())
+      hub_->user_data[peer] = std::move(data);
+    else
+      hub_->user_data.erase(peer);
+    return true;
   }
 
   void close() override {
@@ -161,6 +195,7 @@ public:
         hub_->has_server = false;
         hub_->admission_policy = {};
         hub_->max_peers = 0;
+        hub_->user_data.clear();
         ++hub_->generation;
         // Clients go too. Leaving them in the hub let the next server
         // inherit peers it never accepted, who could still send to it.
@@ -169,12 +204,13 @@ public:
             orphaned.push_back(held);
         for (const auto &[peer, held] : hub_->parked) {
           (void)peer;
-          orphaned.push_back(held);
+          orphaned.push_back(held.inbox);
         }
         hub_->inboxes.clear();
         hub_->parked.clear();
       } else {
         hub_->inboxes.erase(closing);
+        hub_->user_data.erase(closing);
         was_parked = hub_->parked.erase(closing);
       }
     }
@@ -205,6 +241,7 @@ public:
       {
         std::lock_guard lock(hub_->mutex);
         const bool seated = hub_->inboxes.erase(local_id_) != 0;
+        hub_->user_data.erase(local_id_);
         if (!seated && hub_->parked.erase(local_id_) == 0)
           return false;
         if (seated) {
@@ -234,6 +271,7 @@ public:
         return false;
       dropped = it->second;
       hub_->inboxes.erase(it);
+      hub_->user_data.erase(peer);
     }
     // Mirror a socket close: this endpoint and the dropped peer both
     // observe the disconnect. The dropped peer keeps its inbox object,
@@ -335,9 +373,9 @@ private:
     return hub_->max_peers && hub_->inboxes.size() - 1 >= hub_->max_peers;
   }
   // Hub lock held, both inboxes present.
-  void announce_connected_locked(PeerId peer) {
+  void announce_connected_locked(PeerId peer, const std::any &data) {
     for (const auto &[to, event] :
-         {std::pair{kServerPeer, Event{Connected{peer}}},
+         {std::pair{kServerPeer, Event{Connected{peer, data}}},
           std::pair{peer, Event{Connected{kServerPeer}}}}) {
       const auto &held = hub_->inboxes.at(to);
       std::lock_guard lock(held->mutex);

@@ -8,6 +8,7 @@
 // before seating anybody gives the plugin no sides and lets the
 // handshake own its own book.
 
+#include <any>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -31,6 +32,7 @@ template <typename Side = int> struct OnlinePeer : BaseComponent {
   std::optional<Side> side;
   bool connected = true;
   DisconnectReason disconnect_reason = DisconnectReason::Unknown;
+  std::any user_data; // what admission knew; server only
 };
 
 // Never cleared by the library; game systems drain it.
@@ -100,7 +102,7 @@ struct OnlinePollSystem : System<ProvidesOnlineSession<Side>> {
       return;
     while (auto event = session.transport->poll()) {
       if (const auto *connected = std::get_if<Connected>(&*event)) {
-        connect(session, connected->peer);
+        connect(session, *connected);
       } else if (auto *packet = std::get_if<Packet>(&*event)) {
         Entity &entity = ensure_peer(session, packet->from);
         entity.get<OnlineInbox>().packets.push_back(std::move(*packet));
@@ -124,10 +126,13 @@ struct OnlinePollSystem : System<ProvidesOnlineSession<Side>> {
     return entity;
   }
 
-  void connect(ProvidesOnlineSession<Side> &session, PeerId peer) {
+  void connect(ProvidesOnlineSession<Side> &session,
+               const Connected &event) {
+    const PeerId peer = event.peer;
     Entity &entity = ensure_peer(session, peer);
     auto &component = entity.get<OnlinePeer<Side>>();
     component.connected = true;
+    component.user_data = event.user_data;
     component.disconnect_reason = DisconnectReason::Unknown;
     if (session.is_server() && !session.book.sides().empty()) {
       // Always reconcile with the book: an id that left and returned

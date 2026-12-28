@@ -213,7 +213,7 @@ int main() {
     fake.events.emplace_back(Connected{10001});
     fake.events.emplace_back(
         Disconnected{10000, DisconnectReason::ClosedByPeer});
-    fake.events.emplace_back(Connected{10002});
+    fake.events.emplace_back(Connected{10002, std::string("slot-3")});
     fake.events.emplace_back(Connected{10000});
     host.tick();
     Entity *returned = host.peer_entity(10000);
@@ -221,6 +221,10 @@ int main() {
           "an id returning to a full server does not keep somebody's seat");
     check(host.peer_entity(10002)->get<OnlinePeer<Side>>().side == Side::Left,
           "the peer who took the seat still has it");
+    check(std::any_cast<std::string>(
+              host.peer_entity(10002)->get<OnlinePeer<Side>>().user_data) ==
+              "slot-3",
+          "and admission's note is on the component");
   }
 
   std::printf("online_ecs_test: %d/%d checks passed\n", checks - failures,

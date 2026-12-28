@@ -427,8 +427,11 @@ static void test_session_driver() {
   struct Handler {
     std::vector<std::string> log;
     PeerBook<Side> *book = nullptr;
-    void on_connected(PeerId peer) {
-      log.push_back("connected " + std::to_string(peer));
+    void on_connected(const Connected &event) {
+      log.push_back("connected " + std::to_string(event.peer) +
+                    (event.user_data.has_value()
+                         ? " " + std::any_cast<std::string>(event.user_data)
+                         : ""));
     }
     void on_packet(const Packet &packet) {
       log.push_back("packet " + std::string(view_bytes(packet.payload)));
@@ -442,6 +445,9 @@ static void test_session_driver() {
   };
   auto hub = std::make_shared<LocalHub>();
   LocalTransport server(hub);
+  server.set_admission_policy([](const AdmissionRequest &) {
+    return AdmissionDecision::accept(std::string("slot-3"));
+  });
   expect(server.listen(7777), "session-test server listens");
   LocalTransport client(hub);
   expect(client.connect("local", 7777), "session-test client connects");
@@ -465,6 +471,10 @@ static void test_session_driver() {
   driver.pump();
   client.close();
   driver.pump();
+  expect(std::ranges::contains(handler.log,
+                               "connected " + std::to_string(client_id) +
+                                   " slot-3"),
+         "driver carries admission data, not just a peer id");
   expect(std::ranges::contains(handler.log, "packet hi"),
          "driver delivers packet to handler");
   PeerBook<Side> twice({Side::Left, Side::Left});
