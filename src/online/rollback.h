@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -45,13 +46,19 @@ public:
   RollbackSession(State initial, Config config, Step step, Hash hash = {})
       : config_(config), step_(std::move(step)), hash_(std::move(hash)),
         state_(initial) {
+    if (!step_)
+      throw std::invalid_argument("RollbackSession needs a step function");
     config_.players = std::max<std::size_t>(config_.players, 1);
     config_.local_player = std::min(config_.local_player, config_.players - 1);
     config_.input_delay = std::max<Tick>(config_.input_delay, 0);
     config_.max_rollback = std::max<Tick>(config_.max_rollback, 1);
     snapshots_[0] = state_;
+    // The delay ticks are neutral for every player, not just this one:
+    // no peer ever submits them, so filling only the local seat left
+    // the first ticks unconfirmable forever.
     for (Tick tick = 0; tick < config_.input_delay; ++tick)
-      inputs_[tick][config_.local_player] = Input{};
+      for (std::size_t player = 0; player < config_.players; ++player)
+        inputs_[tick][player] = Input{};
     next_local_tick_ = config_.input_delay;
   }
 
@@ -79,6 +86,7 @@ public:
       return Confirm::TooOld;
     }
     inputs_[tick][player] = input;
+    update_confirmed();
     if (tick >= tick_)
       return Confirm::Stored;
     const auto used = used_inputs_.find(tick);
@@ -98,6 +106,7 @@ public:
     }
     simulate(tick_);
     ++tick_;
+    update_confirmed();
     prune();
     return true;
   }
@@ -105,19 +114,10 @@ public:
   [[nodiscard]] const State &state() const { return state_; }
   [[nodiscard]] Tick tick() const { return tick_; }
 
-  [[nodiscard]] Tick confirmed_tick() const {
-    Tick out = -1;
-    for (Tick tick = std::max<Tick>(0, tick_ - config_.max_rollback);
-         tick < tick_; ++tick) {
-      bool all = true;
-      for (std::size_t player = 0; player < config_.players; ++player)
-        all = all && confirmed(player, tick).has_value();
-      if (!all)
-        break;
-      out = tick;
-    }
-    return out;
-  }
+  // The last tick every player has confirmed, with no hole before it.
+  // A watermark, not a scan of the surviving window: pruning a missing
+  // tick must not make the history look confirmed.
+  [[nodiscard]] Tick confirmed_tick() const { return confirmed_through_; }
 
   // nullopt if unhashable, pruned, or future: never read as agreement.
   [[nodiscard]] std::optional<std::uint64_t> checksum(Tick tick) const {
@@ -152,6 +152,17 @@ private:
     const auto found = it->second.find(player);
     return found == it->second.end() ? std::nullopt
                                      : std::optional<Input>{found->second};
+  }
+
+  void update_confirmed() {
+    while (confirmed_through_ + 1 < tick_) {
+      bool all = true;
+      for (std::size_t player = 0; player < config_.players; ++player)
+        all = all && confirmed(player, confirmed_through_ + 1).has_value();
+      if (!all)
+        break;
+      ++confirmed_through_;
+    }
   }
 
   // Prediction repeats a player's last confirmed input.
@@ -202,6 +213,7 @@ private:
   State state_;
   Tick tick_ = 0;
   Tick next_local_tick_ = 0;
+  Tick confirmed_through_ = -1;
   std::map<Tick, std::map<std::size_t, Input>> inputs_;
   std::map<Tick, std::vector<Input>> used_inputs_;
   std::map<Tick, State> snapshots_;

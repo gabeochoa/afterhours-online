@@ -179,6 +179,27 @@ int main() {
     check(session.rollbacks() == 0, "lockstep never resimulates");
   }
 
+  {
+    Session delayed(State{}, {.players = 2, .local_player = 0, .input_delay = 2},
+                    step, hash);
+    check(delayed.advance() && delayed.advance(),
+          "the neutral delay ticks run with nothing on the wire");
+    check(delayed.confirmed_tick() == 1,
+          "and they are confirmed for both players, not just this one");
+
+    Session holed(State{}, {.players = 2, .local_player = 0, .input_delay = 0},
+                  step, hash);
+    holed.submit_local({1, false});
+    holed.submit_local({1, false});
+    (void)holed.advance();
+    (void)holed.advance();
+    (void)holed.confirm_remote(1, 1, {-1, false});
+    check(holed.confirmed_tick() == -1,
+          "a later confirmation does not paper over a hole");
+    (void)holed.confirm_remote(1, 0, {-1, false});
+    check(holed.confirmed_tick() == 1, "filling the hole moves the watermark");
+  }
+
   std::printf("online_rollback_test: %d/%d checks passed\n", checks - failures,
               checks);
   return failures == 0 ? 0 : 1;

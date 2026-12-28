@@ -7,6 +7,7 @@
 #include "endpoint.h"
 #include "input_ack.h"
 #include "local.h"
+#include "rollback.h"
 #include "serialize.h"
 #include "session.h"
 #include "snapshot.h"
