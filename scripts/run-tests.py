@@ -33,7 +33,7 @@ def compile_test(name: str, sources: list[str], out: Path,
     defines = defines or []
     if WINDOWS:
         command = ["cl", "/nologo", "/std:c++latest", "/EHsc", "/MT",
-                   "/W3", "/WX", "/O2", *[f"/D{d}" for d in defines]]
+                   "/W3", "/WX", "/Od", *[f"/D{d}" for d in defines]]
         if gns:
             command.append(f"/I{ROOT / 'vendor' / 'gns' / 'include'}")
         command += sources + [f"/Fe:{binary}", f"/Fo:{out}/"]
