@@ -91,10 +91,17 @@ def main() -> int:
                         ["tests/online_gns_test.cpp", "src/online/gns.cpp"],
                         out, gns=True)
     if options.gns:
-        compile_and_run("online-e2e-gns-test",
-                        ["tests/online_e2e_test.cpp", "src/online/gns.cpp"],
-                        out, gns=True, defines=["ONLINE_E2E_WITH_GNS"],
-                        args=["--backend=gns"])
+        e2e_gns = compile_and_run(
+            "online-e2e-gns-test",
+            ["tests/online_e2e_test.cpp", "src/online/gns.cpp"],
+            out, gns=True, defines=["ONLINE_E2E_WITH_GNS"],
+            args=["--backend=gns"])
+        # A cap nobody configures in CI is a cap that stays four (#23's
+        # scenario, as a run of the matrix that already exists).
+        run([str(e2e_gns), "--backend=gns", "--max-peers=6",
+             "--scenario=capacity_and_extra_client,simultaneous_clients"])
+        run([str(e2e_gns), "--backend=gns", "--max-peers=2",
+             "--scenario=capacity_and_extra_client,simultaneous_clients"])
         compile_and_run("online-gns-bye-test",
                         ["tests/online_gns_bye_test.cpp", "src/online/gns.cpp"],
                         out, gns=True)

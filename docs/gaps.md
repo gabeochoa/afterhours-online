@@ -345,7 +345,7 @@ revisit separating lifetime/registry state from endpoint logic then.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
 - Rollback/lockstep bookkeeping exists (`rollback.h`, toy-tested).
   No consumer is deterministic yet; that promise is the hard half.
-- More than the GNS backend's current four remote peers.
+- Proving a large `GnsTransport(max_peers)` cap under real load.
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
 

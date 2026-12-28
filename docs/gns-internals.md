@@ -115,7 +115,8 @@ When a remote client starts connecting, GNS invokes the global status
 callback with state `Connecting`. The listen-socket registry routes it
 to `Impl::on_status_changed`, which either:
 
-- closes it with the capacity end reason when four peers are mapped;
+- closes it with the capacity end reason when `max_peers` are mapped
+  (four by default; zero is refused at `listen()`);
 - closes it if `AcceptConnection` or poll-group assignment fails; or
 - accepts it, allocates the next `PeerId`, records both handle maps,
   and registers the connection handle for later callbacks.

@@ -17,6 +17,7 @@
 // - Channel maps 1:1 to the GNS send flags; nothing is silently
 //   upgraded to reliable.
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <span>
@@ -28,7 +29,10 @@ namespace afterhours::online {
 
 class GnsTransport final : public Transport {
 public:
-  GnsTransport();
+  // Capacity is the endpoint's; 0 is refused at listen().
+  static constexpr std::size_t kDefaultMaxPeers = 4;
+
+  explicit GnsTransport(std::size_t max_peers = kDefaultMaxPeers);
   ~GnsTransport() override;
 
   bool listen(std::uint16_t port) override;
@@ -52,6 +56,7 @@ public:
   // Connected peers (server: accepted clients; client: {kServerPeer}
   // once connected). Useful for session bookkeeping and tests.
   [[nodiscard]] std::vector<PeerId> peers() const;
+  [[nodiscard]] std::size_t max_peers() const;
 
 private:
   struct Impl;
