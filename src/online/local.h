@@ -28,6 +28,7 @@ struct LocalHub {
   std::map<PeerId, std::shared_ptr<Inbox>> inboxes;
   std::map<PeerId, std::shared_ptr<Inbox>> parked;
   AdmissionPolicy admission_policy;
+  std::size_t max_peers = 0;
   std::uint16_t listen_port = 0;
   PeerId next_peer_id = kFirstRemotePeer;
   bool has_server = false;
@@ -38,8 +39,12 @@ struct LocalHub {
 
 class LocalTransport final : public Transport {
 public:
-  explicit LocalTransport(std::shared_ptr<LocalHub> hub)
-      : hub_(std::move(hub)) {}
+  // 0, the default, is uncapped -- unlike GNS, where 0 cannot listen.
+  explicit LocalTransport(std::shared_ptr<LocalHub> hub,
+                          std::size_t max_peers = 0)
+      : hub_(std::move(hub)), max_peers_(max_peers) {}
+
+  [[nodiscard]] std::size_t max_peers() const { return max_peers_; }
 
   ~LocalTransport() override { close(); }
 
@@ -52,6 +57,7 @@ public:
     inbox = std::make_shared<LocalHub::Inbox>();
     hub_->inboxes[kServerPeer] = inbox;
     hub_->admission_policy = admission_policy;
+    hub_->max_peers = max_peers_;
     hub_->listen_port = port;
     hub_->has_server = true;
     ++hub_->generation;
@@ -65,8 +71,10 @@ public:
     if (!hub_ || open_)
       return false;
     const auto snapshot = admission_snapshot();
-    if (!snapshot)
-      return false;
+    if (!snapshot ||
+        (snapshot->request.max_peers &&
+         snapshot->request.connected_peers >= snapshot->request.max_peers))
+      return false; // capacity first: policy is not asked without room
     const AdmissionDecision decision =
         detail::evaluate_admission(snapshot->policy, snapshot->request);
     if (decision.kind == AdmissionDecision::Kind::Reject)
@@ -74,6 +82,8 @@ public:
 
     std::lock_guard lock(hub_->mutex);
     if (!hub_->has_server || hub_->generation != snapshot->generation)
+      return false;
+    if (decision.kind == AdmissionDecision::Kind::Accept && full_locked())
       return false;
     local_id_ = hub_->next_peer_id++;
     inbox = std::make_shared<LocalHub::Inbox>();
@@ -126,7 +136,9 @@ public:
         return;
       if (!hub_->parked.erase(peer))
         continue;
-      if (decision.kind == AdmissionDecision::Kind::Accept) {
+      if (decision.kind == AdmissionDecision::Kind::Accept && full_locked()) {
+        end_parked(inbox, DisconnectReason::ServerFull);
+      } else if (decision.kind == AdmissionDecision::Kind::Accept) {
         hub_->inboxes[peer] = inbox;
         announce_connected_locked(peer);
       } else {
@@ -148,6 +160,7 @@ public:
       if (was_server) {
         hub_->has_server = false;
         hub_->admission_policy = {};
+        hub_->max_peers = 0;
         ++hub_->generation;
         // Clients go too. Leaving them in the hub let the next server
         // inherit peers it never accepted, who could still send to it.
@@ -313,9 +326,13 @@ private:
     request.listen_port = hub_->listen_port;
     request.connected_peers =
         hub_->inboxes.empty() ? 0 : hub_->inboxes.size() - 1;
+    request.max_peers = hub_->max_peers;
     request.parked_peers = hub_->parked.size();
     return AdmissionSnapshot{hub_->admission_policy, request,
                              hub_->generation};
+  }
+  bool full_locked() const {
+    return hub_->max_peers && hub_->inboxes.size() - 1 >= hub_->max_peers;
   }
   // Hub lock held, both inboxes present.
   void announce_connected_locked(PeerId peer) {
@@ -365,6 +382,7 @@ private:
 
   std::shared_ptr<LocalHub> hub_;
   std::shared_ptr<LocalHub::Inbox> inbox;
+  std::size_t max_peers_ = 0;
   PeerId local_id_ = kInvalidPeer;
   bool server_ = false;
   bool open_ = false;

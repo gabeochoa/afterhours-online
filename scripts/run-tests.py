@@ -84,8 +84,11 @@ def main() -> int:
                     ["tests/online_rollback_test.cpp"], out)
     compile_and_run("online-handshake-test",
                     ["tests/online_handshake_test.cpp"], out)
-    compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"], out,
-                    args=["--backend=local"])
+    e2e = compile_and_run("online-e2e-test", ["tests/online_e2e_test.cpp"],
+                          out, args=["--backend=local"])
+    for cap in ("2", "6"):
+        run([str(e2e), "--backend=local", f"--max-peers={cap}",
+             "--scenario=capacity_and_extra_client,simultaneous_clients"])
     if options.gns or options.gns_smoke:
         compile_and_run("online-gns-test",
                         ["tests/online_gns_test.cpp", "src/online/gns.cpp"],
