@@ -19,15 +19,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Fast header feedback. macOS core runs inside the GNS job below
+  # (run-tests.py --gns is a superset); a second macOS job per PR once
+  # queued for a day to re-run the same tests.
   core:
     name: core (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
-        include: &platforms
-          - {os: macos-15, platform: macos-arm64, triplet: arm64-osx}
-          - {os: ubuntu-24.04, platform: linux-x64, triplet: x64-linux}
-          - {os: windows-2022, platform: windows-x64, triplet: x64-windows-static}
+        include:
+          - {os: ubuntu-24.04, platform: linux-x64}
+          - {os: windows-2022, platform: windows-x64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -58,7 +60,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: *platforms
+        include: &platforms
+          - {os: macos-15, platform: macos-arm64, triplet: arm64-osx}
+          - {os: ubuntu-24.04, platform: linux-x64, triplet: x64-linux}
+          - {os: windows-2022, platform: windows-x64, triplet: x64-windows-static}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -116,8 +121,11 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Packaging, not code: main and tags prove the consumer path. The
+  # distribution script tests run on every PR either way.
   fresh-clone:
     name: fresh clone (${{ matrix.platform }})
+    if: github.event_name != 'pull_request'
     needs: gns
     strategy:
       fail-fast: false
