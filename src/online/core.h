@@ -4,11 +4,15 @@
 // games. This file intentionally has no ECS, socket, Steam, or GNS
 // dependency: a game can include it without changing how it links.
 
+#include <any>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -29,6 +33,8 @@ enum class Channel : std::uint8_t {
 
 struct Connected {
   PeerId peer;
+  // Server only; always empty on a client.
+  std::any user_data{};
 };
 
 // Why a connection ended, in portable terms. Backends map their native
@@ -38,9 +44,10 @@ enum class DisconnectReason : std::uint8_t {
   Unknown,
   ClosedByPeer,  // the other end closed (or its app dropped us)
   Unreachable,   // timed out before or while connected
-  Rejected,      // refused by the peer (e.g. server at capacity)
+  Rejected,      // refused by the peer's admission policy
   LocalProblem,  // this host's network stack reported a problem
   LocalClose,    // this endpoint initiated the close
+  ServerFull,    // capacity, which is not a policy saying no
 };
 
 struct Disconnected {
@@ -74,6 +81,56 @@ struct Packet {
 };
 
 using Event = std::variant<Connected, Disconnected, Packet>;
+
+struct AdmissionRequest {
+  std::string remote_address; // numeric; empty in-process
+  std::uint16_t remote_port = 0;
+  std::uint16_t listen_port = 0;
+  std::size_t connected_peers = 0;
+  std::size_t parked_peers = 0; // so a policy can bound its own queue
+  std::size_t max_peers = 0; // 0 means the backend has no cap
+  bool in_process = false;
+};
+
+struct AdmissionDecision {
+  enum class Kind { Accept, Reject, Park };
+
+  Kind kind = Kind::Accept;
+  // Reject: the GNS close debug string. It is not in the portable
+  // Event, so a menu gets the reason enum, not this text; words for a
+  // person belong in the handshake's Bye.
+  std::string reason;
+  // Parked data is kept; a retry accept's own data replaces it.
+  std::any user_data;
+
+  static AdmissionDecision accept(std::any user_data = {}) {
+    return {Kind::Accept, {}, std::move(user_data)};
+  }
+  static AdmissionDecision reject(std::string reason) {
+    return {Kind::Reject, std::move(reason), {}};
+  }
+  static AdmissionDecision park(std::string reason = {},
+                                std::any user_data = {}) {
+    return {Kind::Park, std::move(reason), std::move(user_data)};
+  }
+};
+
+using AdmissionPolicy =
+    std::function<AdmissionDecision(const AdmissionRequest &)>;
+
+namespace detail {
+// A throwing policy rejects; it must not unwind through a C callback.
+inline AdmissionDecision evaluate_admission(const AdmissionPolicy &policy,
+                                            const AdmissionRequest &request) {
+  if (!policy)
+    return AdmissionDecision::accept();
+  try {
+    return policy(request);
+  } catch (...) {
+    return AdmissionDecision::reject("admission policy failed");
+  }
+}
+}
 
 class Transport {
 public:
@@ -113,12 +170,26 @@ public:
   [[nodiscard]] virtual bool is_server() const = 0;
   [[nodiscard]] virtual bool is_open() const = 0;
 
+  // Parked: no PeerId/packets until retry_parked_admissions().
+  virtual void set_admission_policy(AdmissionPolicy policy) {
+    admission_policy = std::move(policy);
+  }
+  [[nodiscard]] virtual std::size_t parked_admissions() const { return 0; }
+  virtual void retry_parked_admissions() {}
+
+  // A copy, erased on disconnect; use a shared_ptr for shared state.
+  [[nodiscard]] virtual std::any peer_user_data(PeerId) const { return {}; }
+  virtual bool set_peer_user_data(PeerId, std::any) { return false; }
+
   // Connection health for one peer, when the backend can measure it.
   // Backends without a native source return std::nullopt (the default).
   [[nodiscard]] virtual std::optional<ConnectionStats>
   connection_stats(PeerId) const {
     return std::nullopt;
   }
+
+protected:
+  AdmissionPolicy admission_policy;
 };
 
 inline std::vector<std::byte> bytes_from(std::string_view text) {

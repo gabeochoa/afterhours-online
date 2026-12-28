@@ -58,6 +58,10 @@ resolve_host(std::string_view host_view, std::uint16_t port,
     host = host.substr(1, host.size() - 2);
   if (host.empty())
     return {{}, "empty host"};
+  if (host.find('\0') != std::string::npos)
+    return {{}, "host contains a NUL"};
+  if (host.find('%') != std::string::npos)
+    return {{}, "IPv6 zone ids are not supported: " + host};
   if (port == 0)
     return {{}, "port 0 is not an endpoint to connect to"};
 #ifdef _WIN32
@@ -102,7 +106,9 @@ resolve_host(std::string_view host_view, std::uint16_t port,
     char text[INET6_ADDRSTRLEN]{};
     const void *raw = nullptr;
     bool ipv6 = false;
-    if (at->ai_family == AF_INET) {
+    if (at->ai_addr == nullptr) {
+      continue;
+    } else if (at->ai_family == AF_INET) {
       raw = &reinterpret_cast<const sockaddr_in *>(at->ai_addr)->sin_addr;
     } else if (at->ai_family == AF_INET6) {
       raw = &reinterpret_cast<const sockaddr_in6 *>(at->ai_addr)->sin6_addr;
