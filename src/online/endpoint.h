@@ -58,7 +58,7 @@ inline bool host_char_ok(char c) {
 }
 inline bool ipv6_char_ok(char c) {
   return (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') ||
-         (c >= '0' && c <= '9') || c == ':' || c == '.' || c == '%';
+         (c >= '0' && c <= '9') || c == ':' || c == '.'; // no %zone: GNS cannot carry a scope id
 }
 }
 
@@ -96,6 +96,8 @@ parse_endpoint(std::string_view text, std::uint16_t default_port) {
     if (!port)
       return std::nullopt;
     out.port = *port;
+  } else if (default_port == 0) {
+    return std::nullopt; // port 0 is not an endpoint to connect to
   }
   if (host.empty() ||
       !std::ranges::all_of(host, out.ipv6_literal ? detail::ipv6_char_ok
@@ -114,6 +116,8 @@ parse_endpoint(std::string_view text, std::uint16_t default_port) {
 connect_failure_status(DisconnectReason reason, bool hello_sent) {
   switch (reason) {
   case DisconnectReason::Rejected:
+    return "Connect failed: server refused the connection";
+  case DisconnectReason::ServerFull:
     return "Connect failed: server full";
   case DisconnectReason::Unreachable:
     return "Connect failed: server unreachable";
@@ -146,7 +150,7 @@ public:
   }
   void reset() { in_progress = hello_dispatched = welcome_received = false; }
   void note_hello_sent() { hello_dispatched = true; }
-  void note_welcomed() { welcome_received = true; }
+  void note_welcomed() { welcome_received = true; in_progress = false; }
   [[nodiscard]] bool active() const { return in_progress; }
   [[nodiscard]] bool hello_sent() const { return hello_dispatched; }
   [[nodiscard]] bool welcomed() const { return welcome_received; }

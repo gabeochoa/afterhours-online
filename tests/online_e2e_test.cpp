@@ -62,6 +62,7 @@ struct Options {
   int timeout_ms = 5000;
   int poll_ms = 1;
   int clients = 2;
+  int max_peers = 4;
   int flood_count = 250;
   int payload_max = 65536;
   std::uint32_t seed = 0xA110u;
@@ -134,6 +135,8 @@ public:
 
 class LocalDriver final : public Driver {
 public:
+  explicit LocalDriver(const Options &options) : options_(options) {}
+
   [[nodiscard]] std::string_view name() const override { return "local"; }
 
   [[nodiscard]] BackendCaps caps() const override {
@@ -144,6 +147,7 @@ public:
     caps.client_broadcast_to_clients = true;
     caps.exact_no_delay_label = true;
     caps.terminal_event_on_unreachable = true;
+    caps.max_clients = static_cast<std::size_t>(options_.max_peers);
     return caps;
   }
 
@@ -151,7 +155,9 @@ public:
 
   std::unique_ptr<Transport> make_endpoint(FaultConfig faults = {}) override {
     return online_testing::maybe_wrap_faults(
-        std::make_unique<LocalTransport>(hub_), faults);
+        std::make_unique<LocalTransport>(
+            hub_, static_cast<std::size_t>(options_.max_peers)),
+        faults);
   }
 
   bool listen(Transport &transport) override { return transport.listen(7777); }
@@ -163,6 +169,7 @@ public:
   std::uint16_t unused_port() override { return 7777; }
 
 private:
+  const Options &options_;
   std::shared_ptr<LocalHub> hub_ = std::make_shared<LocalHub>();
 };
 
@@ -175,7 +182,7 @@ public:
 
   [[nodiscard]] BackendCaps caps() const override {
     BackendCaps caps;
-    caps.max_clients = 4;
+    caps.max_clients = static_cast<std::size_t>(options_.max_peers);
     return caps;
   }
 
@@ -183,7 +190,9 @@ public:
 
   std::unique_ptr<Transport> make_endpoint(FaultConfig faults = {}) override {
     return online_testing::maybe_wrap_faults(
-        std::make_unique<GnsTransport>(), faults);
+        std::make_unique<GnsTransport>(
+            static_cast<std::size_t>(options_.max_peers)),
+        faults);
   }
 
   bool listen(Transport &transport) override {
@@ -487,6 +496,8 @@ static void scenario_lifecycle_connect_and_ids(TestContext &ctx, Driver &driver)
     ctx.expect(!session.client(index).is_server(), "client role");
   }
 
+  if (count >= driver.caps().max_clients)
+    return;
   auto extra = driver.make_endpoint();
   ctx.require(driver.connect(*extra), "extra endpoint starts connect");
   if (driver.caps().client_id_on_connect) {
@@ -777,10 +788,13 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
   const std::size_t extra = session.add_client();
   const bool started = driver.connect(session.client(extra));
   session.refresh_pump();
-  if (caps.max_clients == std::numeric_limits<std::size_t>::max()) {
-    ctx.require(started, "extra local client starts");
-    ctx.expect(wait_for_connected(session, endpoint_name(extra), kServerPeer),
-               "extra local client connects (no local cap)");
+  if (caps.synchronous_connect_rejection) {
+    // In-process refusal is a false connect, not a terminal event.
+    ctx.expect(!started, "extra client refused at capacity");
+    ctx.require(send_text(session.client(0), kServerPeer, "capacity-survivor"),
+                "accepted client still sends after refusal");
+    ctx.expect(wait_for_packet(session, "server", "capacity-survivor").has_value(),
+               "accepted client still works after refusal");
     return;
   }
 
@@ -798,21 +812,183 @@ static void scenario_capacity_and_extra_client(TestContext &ctx, Driver &driver)
   for (const auto &recorded : session.log()) {
     if (recorded.endpoint == endpoint_name(extra)) {
       if (const auto *d = std::get_if<Disconnected>(&recorded.event))
-        rejected_reason = d->reason == DisconnectReason::Rejected;
+        rejected_reason = d->reason == DisconnectReason::ServerFull;
     }
   }
   ctx.expect(rejected_reason,
-             "capacity disconnect carries the Rejected reason");
+             "capacity disconnect carries ServerFull, not a policy refusal");
   ctx.require(send_text(session.client(0), kServerPeer, "capacity-survivor"),
               "accepted client still sends after rejection");
   ctx.expect(wait_for_packet(session, "server", "capacity-survivor").has_value(),
              "accepted client still works after rejection");
 }
 
+static void scenario_admission_reject(TestContext &ctx, Driver &driver) {
+  Session session(driver, ctx.options);
+  int requests = 0;
+  AdmissionRequest seen;
+  session.server->set_admission_policy(
+      [&](const AdmissionRequest &request) {
+        requests++;
+        seen = request;
+        return AdmissionDecision::reject("match already started");
+      });
+  ctx.require(session.listen(), "server listens");
+  const std::size_t refused = session.add_client();
+  const bool started = driver.connect(session.client(refused));
+  session.refresh_pump();
+  if (driver.caps().synchronous_connect_rejection) {
+    ctx.expect(!started, "in-process refusal is a false connect");
+  } else {
+    ctx.expect(started, "socket connect starts before the policy runs");
+    ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+                 return online_testing::has_disconnected(
+                     events, endpoint_name(refused), kServerPeer);
+               }),
+               "refused client gets a terminal event");
+    bool rejected = false;
+    for (const auto &recorded : session.log())
+      if (const auto *d = std::get_if<Disconnected>(&recorded.event))
+        rejected = rejected || d->reason == DisconnectReason::Rejected;
+    ctx.expect(rejected, "carrying Rejected, not an ordinary close");
+  }
+  ctx.expect(requests == 1 && seen.connected_peers == 0 &&
+                 seen.listen_port == session.port(),
+             "the policy saw the listen port and an empty server");
+  ctx.expect(count_connected_on(session.log(), "server") == 0,
+             "nobody was accepted first");
+
+  session.server->set_admission_policy({});
+  const std::size_t welcome = session.add_client();
+  ctx.require(session.connect_client(welcome),
+              "clearing the policy accepts again");
+}
+
+static void scenario_admission_park(TestContext &ctx, Driver &driver) {
+  Session session(driver, ctx.options);
+  int mode = 0; // 0 park, 1 accept, 2 reject
+  session.server->set_admission_policy(
+      [&](const AdmissionRequest &) {
+        return mode == 0 ? AdmissionDecision::park("loading")
+               : mode == 1 ? AdmissionDecision::accept()
+                           : AdmissionDecision::reject("loading failed");
+      });
+  ctx.require(session.listen(), "server listens");
+  const std::size_t held = session.add_client();
+  ctx.require(driver.connect(session.client(held)), "client starts");
+  session.refresh_pump();
+  session.pump_for(250);
+  ctx.expect(session.server->parked_admissions() == 1,
+             "the connection is parked");
+  ctx.expect(count_connected_on(session.log(), "server") == 0 &&
+                 !online_testing::has_connected(
+                     session.log(), endpoint_name(held), kServerPeer),
+             "and neither end has been told it connected");
+
+  mode = 1;
+  session.server->retry_parked_admissions();
+  ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+               return online_testing::has_connected(
+                          events, endpoint_name(held), kServerPeer) &&
+                      count_connected_on(events, "server") == 1;
+             }),
+             "retry accepts the parked connection");
+  ctx.expect(session.server->parked_admissions() == 0, "nobody left parked");
+  ctx.require(session.learn_client_peer(held), "server allocated a peer");
+  ctx.require(send_text(session.client(held), kServerPeer, "after-park"),
+              "parked-then-accepted client sends");
+  ctx.expect(wait_for_packet(session, "server", "after-park").has_value(),
+             "and the packet crosses");
+
+  mode = 0;
+  const std::size_t doomed = session.add_client();
+  ctx.require(driver.connect(session.client(doomed)), "second client starts");
+  session.refresh_pump();
+  session.pump_for(250);
+  ctx.expect(session.server->parked_admissions() == 1, "parked again");
+  mode = 2;
+  session.server->retry_parked_admissions();
+  ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+               return online_testing::has_disconnected(
+                   events, endpoint_name(doomed), kServerPeer);
+             }),
+             "a parked connection can still be refused, terminally");
+}
+
+static void scenario_admission_user_data(TestContext &ctx, Driver &driver) {
+  Session session(driver, ctx.options);
+  int requests = 0;
+  bool hold = true;
+  session.server->set_admission_policy([&](const AdmissionRequest &) {
+    ++requests;
+    if (requests == 1)
+      return AdmissionDecision::accept(std::string("spectator-slot-3"));
+    return hold ? AdmissionDecision::park("loading",
+                                          std::string("held-slot"))
+                : AdmissionDecision::accept();
+  });
+  ctx.require(session.listen(), "server listens");
+  const std::size_t first = session.add_client();
+  ctx.require(session.connect_client(first), "first client connects");
+  const PeerId first_peer = session.client_peer(first);
+
+  std::string on_event;
+  bool client_saw_data = false;
+  for (const auto &recorded : session.log()) {
+    const auto *connected = std::get_if<Connected>(&recorded.event);
+    if (!connected)
+      continue;
+    if (recorded.endpoint == "server" && connected->user_data.has_value())
+      on_event = std::any_cast<std::string>(connected->user_data);
+    if (recorded.endpoint != "server" && connected->user_data.has_value())
+      client_saw_data = true;
+  }
+  ctx.expect(on_event == "spectator-slot-3",
+             "admission data arrives on the server Connected event");
+  ctx.expect(!client_saw_data, "and never on the client's");
+  const std::any queried = session.server->peer_user_data(first_peer);
+  ctx.expect(queried.has_value() &&
+                 std::any_cast<std::string>(queried) == "spectator-slot-3",
+             "and stays queryable by peer while connected");
+  ctx.expect(session.server->set_peer_user_data(
+                 first_peer, std::string("promoted-to-player")),
+             "the game can replace it after the handshake");
+  ctx.expect(std::any_cast<std::string>(
+                 session.server->peer_user_data(first_peer)) ==
+                 "promoted-to-player",
+             "and read its own note back");
+  ctx.expect(!session.server->set_peer_user_data(424242, std::string("nobody")),
+             "data cannot be attached to a peer who is not there");
+
+  const std::size_t held = session.add_client();
+  ctx.require(driver.connect(session.client(held)), "second client starts");
+  session.refresh_pump();
+  session.pump_for(250);
+  ctx.expect(session.server->parked_admissions() == 1, "parked with data");
+  hold = false;
+  session.server->retry_parked_admissions();
+  ctx.expect(session.pump_until([&](const std::vector<RecordedEvent> &events) {
+               return online_testing::has_connected(
+                   events, endpoint_name(held), kServerPeer);
+             }),
+             "retry accepts it");
+  ctx.require(session.learn_client_peer(held), "server allocated a peer");
+  const std::any held_data =
+      session.server->peer_user_data(session.client_peer(held));
+  ctx.expect(held_data.has_value() &&
+                 std::any_cast<std::string>(held_data) == "held-slot",
+             "parked data survives an accept that attached none");
+
+  ctx.expect(session.server->disconnect(first_peer), "server drops a peer");
+  ctx.expect(!session.server->peer_user_data(first_peer).has_value(),
+             "and its data goes with it, not into a growing map");
+}
+
 static void scenario_simultaneous_clients(TestContext &ctx, Driver &driver) {
   Session session(driver, ctx.options);
   ctx.require(session.listen(), "server listens");
-  constexpr std::size_t kClients = 4;
+  const std::size_t kClients =
+      std::min<std::size_t>(4, driver.caps().max_clients);
   for (std::size_t i = 0; i < kClients; ++i)
     (void)session.add_client();
   for (std::size_t i = 0; i < kClients; ++i)
@@ -1175,6 +1351,11 @@ inline const std::vector<Scenario> &all_scenarios() {
        scenario_disconnect_server_close},
       {"capacity_and_extra_client", "peer capacity and rejection behavior",
        scenario_capacity_and_extra_client},
+      {"admission_reject", "pre-accept policy refusal", scenario_admission_reject},
+      {"admission_park", "parked connection, then accept or refuse",
+       scenario_admission_park},
+      {"admission_user_data", "admission notes carried to Connected",
+       scenario_admission_user_data},
       {"simultaneous_clients", "concurrent joins and peer mapping",
        scenario_simultaneous_clients},
       {"flood_and_drain", "burst traffic and receive draining",
@@ -1291,6 +1472,7 @@ inline void print_usage() {
       "\n"
       "Setup and timing:\n"
       "  --clients=N                    Default clients for generic scenarios\n"
+      "  --max-peers=N                  Server capacity, both backends (default 4)\n"
       "  --host=127.0.0.1               Socket host/address\n"
       "  --port-base=28100              First GNS port to scan\n"
       "  --timeout-ms=5000              Per-wait timeout\n"
@@ -1357,6 +1539,7 @@ inline Options parse_options(int argc, char **argv) {
     else if (arg == "timeout-ms") options.timeout_ms = parse_int(value(), arg);
     else if (arg == "poll-ms") options.poll_ms = parse_int(value(), arg);
     else if (arg == "clients") options.clients = parse_int(value(), arg);
+    else if (arg == "max-peers") options.max_peers = parse_int(value(), arg);
     else if (arg == "flood-count") options.flood_count = parse_int(value(), arg);
     else if (arg == "payload-max") options.payload_max = parse_int(value(), arg);
     else if (arg == "seed") {
@@ -1404,7 +1587,7 @@ inline Options parse_options(int argc, char **argv) {
   }
 
   if (options.repeat < 1 || options.timeout_ms < 1 || options.poll_ms < 0 ||
-      options.clients < 1 || options.flood_count < 1 || options.payload_max < 0)
+      options.clients < 1 || options.max_peers < 1 || options.flood_count < 1 || options.payload_max < 0)
     throw std::invalid_argument("numeric options are out of range");
   return options;
 }
@@ -1424,7 +1607,7 @@ inline std::unique_ptr<Driver> make_driver(std::string_view backend,
                                            const Options &options) {
   (void)options;
   if (backend == "local")
-    return std::make_unique<LocalDriver>();
+    return std::make_unique<LocalDriver>(options);
 #ifdef ONLINE_E2E_WITH_GNS
   if (backend == "gns")
     return std::make_unique<GnsDriver>(options);

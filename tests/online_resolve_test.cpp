@@ -64,6 +64,11 @@ int main() {
             resolve_host(parsed_v6->host, parsed_v6->port).addresses[0].ipv6,
         "including bracketed IPv6");
 
+  check(!resolve_host("fe80::1%2", 7777).ok(),
+        "a zone id is refused, not silently dropped");
+  check(!resolve_host(std::string_view{"localhost\0evil", 14}, 7777).ok(),
+        "an embedded NUL does not truncate into a different host");
+
   std::printf("online_resolve_test: %d/%d checks passed\n", checks - failures,
               checks);
   return failures > 0 ? 1 : 0;
