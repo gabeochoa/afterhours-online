@@ -14,10 +14,12 @@ flag, Steamworks, or GNS to a build.
 | `src/online/local.h` | In-process server/client transport for single-player and tests |
 | `src/online/online.h` | Convenience include for all of the above |
 | `src/online/testing.h` | Optional test support: event pump/matchers, sequence envelope, fault-injecting transport decorator |
-| `src/online/snapshot.h` | `SnapshotBuffer<T>` interpolation buffer (stale/duplicate accounting, no extrapolation) and wall-clock `RateGate` send pacing |
+| `src/online/snapshot.h` | `SnapshotBuffer<T>` interpolation buffer (stale/duplicate accounting, no extrapolation) and wall-clock `RateGate` send pacing, `AdaptiveInterpolationDelay` from arrival jitter |
+| `src/online/input_ack.h` | `InputHistory<T>` redundant unacked input tail and `InputReceiver` apply-once ack bookkeeping |
+| `src/online/rollback.h` | `RollbackSession<State, Input>`: input delay, prediction, bounded resimulation, checksums, and a lockstep mode. No consumer yet; determinism is the game's promise |
 | `src/online/codec.h` | Typed-packet codec over zpp::bits: type byte first, validated on decode, exact exhaustion required |
 | `src/online/endpoint.h` | `parse_endpoint`/`format_endpoint` (syntax-only contract, see header), `ConnectAttempt` deadline/status UX, per-peer `RttTracker`, `EdgeLatch` for unreliable inputs |
-| `src/online/session.h` | Session adapter seam: `PeerBook<Side>` assignment bookkeeping and `SessionDriver` event pump (ECS-free; see header for the proposed adapter decision) |
+| `src/online/session.h` | Session adapter seam: `PeerBook<Side>` assignment bookkeeping and `SessionDriver` event pump (ECS-free) |
 | `src/online/handshake.h` | `HandshakeServer<Side, Hello>`: validate/assign/Welcome or Bye-then-drop, over the session PeerBook |
 
 Backends that need a real library (standalone GNS first, Steamworks later)
@@ -30,9 +32,12 @@ never compile or link it.
 - `src/online/gns.h` — public `GnsTransport` (no GNS headers leak through).
 - `src/online/gns_impl.h` — implementation, included by `gns.cpp` only.
 - `src/online/gns.cpp` — the one TU a game adds, plus the static library.
-- `scripts/build-gns.sh` — builds pinned GNS v1.6.1 (interface
-  `SteamNetworkingSockets012` / `SteamNetworkingSockets_LibV12()`) into
-  `vendor/gns/` in ~1–2 minutes. Idempotent; nothing rebuilds per game.
+- `scripts/fetch-gns.sh` — fetches a CI-built static artifact (GNS
+  v1.6.1 plus static protobuf/Abseil/OpenSSL) into `vendor/gns/`,
+  SHA256-verified. See `docs/distribution.md`.
+- `scripts/build-gns.sh` — what CI runs, and the local fallback: builds
+  pinned GNS v1.6.1 (interface `SteamNetworkingSockets012` /
+  `SteamNetworkingSockets_LibV12()`) into `vendor/gns/`.
 - `tests/online_gns_test.cpp` — server+client loopback over real UDP:
   connect, reliable/unreliable delivery, peer ids, channel mapping, drop.
 
@@ -40,10 +45,10 @@ Server allocates peer ids (`kServerPeer`, then `kFirstRemotePeer` up, cap
 4); a client's local id stays invalid until the game handshake calls
 `set_local_peer_id`. Channels map 1:1 to GNS send flags. For how the
 backend works inside (callback routing, poll order, close paths), see
-`docs/gns-internals.md`. Known dev-machine
-caveat: `libGameNetworkingSockets_s.a` is static, but Homebrew ships no
-static protobuf/Abseil, so local builds still link those as dylibs; the
-release pipeline should build protobuf statically too (see script header).
+`docs/gns-internals.md`. The CI artifacts carry the whole static dependency chain;
+`scripts/check-dynamic-deps.sh <binary>` proves a shipped game is not
+loading protobuf/Abseil/OpenSSL from the build machine. A local
+Homebrew build still has the old dylib caveat (see the script header).
 
 `pumpkin-beachball` (Slime Volleyball) is the first consumer. This is its
 own repository, vendored into that game as a submodule; keeping it
@@ -64,6 +69,13 @@ self-contained preserves the same public header surface either way.
 
 See `docs/e2e-testing.md` for the full layered strategy, every runner
 option, the setup/failure-mode playbook, and suggested CI tiers.
+
+## Tests, one command
+
+```sh
+python3 scripts/run-tests.py          # core + local e2e matrix
+python3 scripts/run-tests.py --gns    # plus every real-UDP GNS test
+```
 
 ## Known gaps
 

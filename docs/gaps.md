@@ -108,9 +108,8 @@ this repository transport-only and stop describing it as an ECS
 plugin. The adapter should live in its own header so `core.h` remains
 dependency-free.
 
-Update (draft): `session.h` proposes the ECS-free seam
-(`PeerBook<Side>`, `SessionDriver`). Owner decision still required:
-build the native plugin on it, or stay transport-only.
+Update: `session.h` is the ECS-free seam (`PeerBook<Side>`,
+`SessionDriver`) the optional adapter builds on.
 
 Update (draft): `handshake.h` adds `HandshakeServer<Side, Hello>`
 over the session's PeerBook. It does not settle the ECS decision.
@@ -131,12 +130,21 @@ Keep schemas, authority, movement prediction, and reconciliation in
 the game. The missing reusable boundary is timing and buffer
 bookkeeping, not a universal snapshot type.
 
-Update (draft): `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
+Update: `snapshot.h` (`SnapshotBuffer<T>`, `RateGate`),
 `codec.h` (OG-18), and `endpoint.h` (OG-20..OG-23) cover the
-timing/buffer half. Still open: adaptive interpolation delay, input
-acknowledgement beyond the edge latch, and DNS resolution (item 4).
+timing/buffer half. Still open: DNS resolution (item 4).
+
+Update: `AdaptiveInterpolationDelay` and `input_ack.h`
+(`InputHistory<T>`, `InputReceiver`) close this residue; prediction
+stays in the game.
 
 ### 7. Distribution is still a local macOS/Homebrew build
+
+Resolution (pending first tag): CI builds static GNS + deps on
+macOS arm64, Linux x64, and Windows x64; fetch verifies SHA256, a
+fresh-clone job proves the consumer path, and `docs/distribution.md` has
+the table. No release tag yet; other arches are not built. Original
+evidence follows.
 
 `scripts/build-gns.sh` is the only acquisition path. It clones GNS
 `v1.6.1`, assumes CMake and Homebrew protobuf/Abseil/OpenSSL paths,
@@ -327,7 +335,8 @@ revisit separating lifetime/registry state from endpoint logic then.
 
 - NAT hole punching, relay, room codes, and rendezvous.
 - Steamworks/SDR, lobbies, friends/identity, and matchmaking.
-- Rollback/lockstep. The demonstrated model is authoritative snapshots.
+- Rollback/lockstep bookkeeping exists (`rollback.h`, toy-tested).
+  No consumer is deterministic yet; that promise is the hard half.
 - More than the GNS backend's current four remote peers.
 - A second real consumer. Until one adopts the library, its API has
   only been proven against a two-player, full-snapshot game.
